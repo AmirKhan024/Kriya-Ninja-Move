@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kriya Move — Assessments</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="launcher-styles.css">
+  <link rel="icon" href="data:,">
+</head>
+<body>
+  <div class="launcher">
+    <header class="launcher-header">
+      <h1 class="launcher-title">Kriya Move</h1>
+      <p class="launcher-subtitle">Select an assessment to begin</p>
+    </header>
+
+    <div class="cards-row">
+
+      <!-- Card 1: Fish Tap (NN6 — Reflex) -->
+      <a href="./fish_tap/index.html" class="activity-card">
+        <div class="card-badge">NN6</div>
+        <div class="card-icon">
+          <svg viewBox="0 0 120 120" width="100" height="100">
+            <!-- Fish body -->
+            <ellipse cx="52" cy="60" rx="26" ry="16" fill="none" stroke="#00E5CC" stroke-width="2.5"/>
+            <!-- Tail -->
+            <polygon points="78,50 98,60 78,70" fill="none" stroke="#00E5CC" stroke-width="2.5" stroke-linejoin="round"/>
+            <!-- Eye -->
+            <circle cx="38" cy="56" r="4" fill="#00E5CC"/>
+            <!-- Fin -->
+            <path d="M50 46 Q60 38 68 50" fill="none" stroke="#FFB547" stroke-width="2" stroke-linecap="round"/>
+            <!-- Hand tap lines -->
+            <line x1="20" y1="20" x2="30" y2="40" stroke="#FFB547" stroke-width="2.5" stroke-linecap="round"/>
+            <line x1="24" y1="18" x2="34" y2="38" stroke="#FFB547" stroke-width="2" stroke-linecap="round" opacity="0.5"/>
+            <!-- Splash dots -->
+            <circle cx="32" cy="42" r="3" fill="#FFB547" opacity="0.7"/>
+            <circle cx="26" cy="36" r="2" fill="#00E5CC" opacity="0.6"/>
+            <circle cx="38" cy="38" r="2" fill="#00E5CC" opacity="0.5"/>
+          </svg>
+        </div>
+        <h2 class="card-title">Fish Tap</h2>
+        <p class="card-desc">Reflex assessment — tap fish as they swim past using your hands</p>
+        <div class="card-meta">
+          <span class="meta-tag">Reflex · Neural Ninja</span>
+          <span class="meta-tag">30 seconds</span>
+        </div>
+      </a>
+
+      <!-- Card 2: Flamingo Shoulder Sunrise (FA6 — ROM + balance) -->
+      <a href="./flamingo_shoulder_sunrise/index.html" class="activity-card">
+        <div class="card-badge" style="background:#F472B6;color:#fff;">FA6</div>
+        <div class="card-icon">
+          <svg viewBox="0 0 120 120" width="100" height="100">
+            <!-- Standing leg -->
+            <line x1="60" y1="90" x2="60" y2="112" stroke="#00E5CC" stroke-width="3" stroke-linecap="round"/>
+            <!-- Lifted leg -->
+            <line x1="60" y1="90" x2="90" y2="88" stroke="#F472B6" stroke-width="3" stroke-linecap="round"/>
+            <!-- Body -->
+            <ellipse cx="60" cy="72" rx="12" ry="18" fill="none" stroke="#00E5CC" stroke-width="2.5"/>
+            <!-- Head -->
+            <circle cx="60" cy="48" r="10" fill="none" stroke="#00E5CC" stroke-width="2.5"/>
+            <!-- Left arm raised overhead -->
+            <line x1="52" y1="66" x2="30" y2="30" stroke="#FFB547" stroke-width="2.5" stroke-linecap="round"/>
+            <!-- Right arm raised overhead -->
+            <line x1="68" y1="66" x2="90" y2="30" stroke="#FFB547" stroke-width="2.5" stroke-linecap="round"/>
+            <!-- Green ball left -->
+            <circle cx="30" cy="26" r="8" fill="none" stroke="#22C55E" stroke-width="2.5"/>
+            <circle cx="30" cy="26" r="3" fill="#22C55E" opacity="0.6"/>
+            <!-- Green ball right -->
+            <circle cx="90" cy="26" r="8" fill="none" stroke="#22C55E" stroke-width="2.5"/>
+            <circle cx="90" cy="26" r="3" fill="#22C55E" opacity="0.6"/>
+            <!-- Sun rays -->
+            <line x1="60" y1="8" x2="60" y2="2" stroke="#FFB547" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+            <line x1="48" y1="10" x2="44" y2="5" stroke="#FFB547" stroke-width="1.5" stroke-linecap="round" opacity="0.5"/>
+            <line x1="72" y1="10" x2="76" y2="5" stroke="#FFB547" stroke-width="1.5" stroke-linecap="round" opacity="0.5"/>
+            <!-- Red ball at ankle level -->
+            <circle cx="60" cy="112" r="5" fill="none" stroke="#FF4D6A" stroke-width="2" opacity="0.7"/>
+          </svg>
+        </div>
+        <h2 class="card-title">Flamingo Shoulder Sunrise</h2>
+        <p class="card-desc">Balance &amp; overhead reach — stand on one leg, raise both arms to touch the targets</p>
+        <div class="card-meta">
+          <span class="meta-tag" style="background:rgba(244,114,182,0.1);color:#F472B6;border-color:rgba(244,114,182,0.2);">ROM · Flowfield Arc</span>
+          <span class="meta-tag">5 reps · 2 legs</span>
+        </div>
+      </a>
+
+    </div>
+  </div>
+</body>
+</html>

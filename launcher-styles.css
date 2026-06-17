@@ -1,0 +1,177 @@
+/* ============================================
+   Motion Monk — Launcher Styles
+   ============================================ */
+
+:root {
+  --bg: #0A0E17;
+  --card-bg: #131A2B;
+  --card-border: #1E2A45;
+  --teal: #00E5CC;
+  --amber: #FFB547;
+  --text: #FFFFFF;
+  --text-muted: #A0AEC0;
+  --font-heading: 'Space Grotesk', sans-serif;
+  --font-body: 'Inter', sans-serif;
+  --radius: 12px;
+}
+
+*, *::before, *::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.launcher {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px 60px;
+}
+
+.launcher-header {
+  text-align: center;
+  margin-bottom: 40px;
+}
+
+.launcher-title {
+  font-family: var(--font-heading);
+  font-size: 42px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 8px;
+}
+
+.launcher-subtitle {
+  color: var(--text-muted);
+  font-size: 16px;
+}
+
+.cards-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 24px;
+  max-width: 1100px;
+  width: 100%;
+  padding: 0 4px;
+}
+
+.activity-card {
+  flex: 0 1 300px;
+  max-width: 320px;
+  min-height: 360px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  padding: 28px 24px;
+  text-align: center;
+  text-decoration: none;
+  color: var(--text);
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  cursor: pointer;
+  position: relative;
+}
+
+.activity-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--teal);
+  box-shadow: 0 8px 32px rgba(0, 229, 204, 0.15);
+}
+
+.card-badge {
+  display: inline-block;
+  background: var(--teal);
+  color: var(--bg);
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 13px;
+  padding: 4px 14px;
+  border-radius: 20px;
+  letter-spacing: 1px;
+  margin-bottom: 16px;
+}
+
+.card-icon {
+  height: 100px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 16px;
+}
+
+.card-icon svg {
+  width: 80px;
+  height: 80px;
+}
+
+.card-title {
+  font-family: var(--font-heading);
+  font-size: 22px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.card-desc {
+  color: var(--text-muted);
+  font-size: 14px;
+  margin-bottom: 16px;
+  line-height: 1.5;
+  flex-grow: 1;
+}
+
+.card-meta {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.meta-tag {
+  background: rgba(0, 229, 204, 0.1);
+  color: var(--teal);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 12px;
+  border-radius: 20px;
+  border: 1px solid rgba(0, 229, 204, 0.2);
+}
+
+/* Tablet */
+@media (max-width: 1024px) {
+  .activity-card {
+    flex: 0 1 280px;
+  }
+}
+
+/* Mobile: stack vertically */
+@media (max-width: 600px) {
+  .activity-card {
+    flex: 1 1 100%;
+    max-width: 100%;
+    min-height: auto;
+  }
+
+  .launcher-title {
+    font-size: 32px;
+  }
+
+  .launcher-header {
+    margin-bottom: 32px;
+  }
+}

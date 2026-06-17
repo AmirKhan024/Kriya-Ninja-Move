@@ -1,0 +1,434 @@
+// calibration.js — Two-phase calibration for FA6 Flamingo Shoulder Sunrise
+//
+// Phase 1 (pre_calib): Full body in frame, arms relaxed at sides.
+//   Gates: shoulders + hips + BOTH ankles visible, body height span ≥ threshold.
+//   Capture: armLengthNorm (avg of L+R), both ankle positions, shoulder positions.
+//   Instant confirm: ~300 ms hold (slightly longer than NN6 — full body needed).
+//
+// Phase 2 (lift_leg): "Lift one leg to start."
+//   Detect ankle Y asymmetry > 0.05 per spec §FA6.
+//   Hold: ~600 ms (enough to confirm intentional lift, not a stumble).
+//   Capture: liftedSide, liftedAnkleXNorm (original X), standingAnkleYNorm.
+//   Calls onCalibrationComplete(calibrationData) when done.
+//
+// Policy D: liftedRight = leftAnkleY - rightAnkleY > 0.05 (Y grows downward).
+// Policy E: instant confirm (~200-600 ms), hysteresis for exit thresholds.
+// Policy F: distanceHint emitted via calibration-text element.
+// Policy G: EMA smoothing on ankle Y during leg-lift phase.
+
+import { startDetectionLoop, stopDetectionLoop } from './mediapipe.js';
+import {
+  drawSkeleton, drawStandingGhost, drawCalibrationGhost,
+  updateCalibrationChecklist, updateCalibrationProgress,
+  drawCalibrationInstruction
+} from './ui.js';
+import { playCalibrationBeep, playRisingTone, speak } from './audio.js';
+import { onCalibrationComplete } from './app.js';
+import { debugLog, debugError, debugWarn } from './debug.js';
+
+// ============================================================
+// Thresholds
+// ============================================================
+const PRECALIB_CONFIRM_MS  = 300;    // ms hold for initial body presence
+const LIFT_CONFIRM_MS      = 600;    // ms hold for leg lift (longer = intentional)
+const TIMEOUT_MS           = 30000;  // max calibration time per phase
+const MIN_CORE_CONF        = 0.3;    // min visibility for shoulders/hips
+const MIN_ANKLE_CONF       = 0.2;    // min visibility for ankles
+const MIN_WRIST_CONF       = 0.2;    // min visibility for wrists
+const MIN_BODY_SPAN        = 0.38;   // shoulder-to-ankle span as fraction of frame
+const EXIT_BODY_SPAN       = 0.28;   // hysteresis: stay in-frame if above this
+const ANKLE_ASYM_ENTER     = 0.05;   // enter lifted-leg state if asymmetry > this
+const ANKLE_ASYM_EXIT      = 0.03;   // exit if asymmetry drops below this
+const EMA_ALPHA            = 0.30;   // smoothing for ankle Y during lift phase
+const ARM_LENGTH_FALLBACK  = 0.32;   // fraction of frame height if wrist not visible
+const MIN_ARM_LENGTH       = 0.18;   // minimum sane arm length
+const MAX_ARM_LENGTH       = 0.55;   // maximum sane arm length
+
+// ============================================================
+// Module state
+// ============================================================
+let phase          = 'pre_calib';  // 'pre_calib' | 'lift_leg'
+let calibStartTime = 0;
+let holdStartTime  = 0;
+let isHolding      = false;
+let calibrating    = false;
+let lastLogTime    = 0;
+let risingTonePlayed = false;
+
+// Smoothed ankle values for leg-lift phase
+let smoothedAnkleYL = null;
+let smoothedAnkleYR = null;
+
+// Snapshot from pre_calib phase (passed to lift_leg phase)
+let preCalibSnapshot = null;
+
+// ============================================================
+// Exported calibration result — read by activity.js
+// ============================================================
+export let calibrationData = {
+  armLengthNorm:       ARM_LENGTH_FALLBACK,
+  liftedSide:          null,    // 'left' | 'right'
+  liftedAnkleXNorm:    0.5,    // X of lifted ankle at calibration time
+  standingAnkleYNorm:  0.88,   // Y of ankles when standing (ground level)
+  lShoulderXNorm:      0.55,
+  rShoulderXNorm:      0.45,
+  lShoulderYNorm:      0.28,
+  rShoulderYNorm:      0.28,
+  timestamp:           0
+};
+
+// ============================================================
+// Public API
+// ============================================================
+export function startCalibration() {
+  debugLog('CALIB', 'Starting FA6 calibration — phase: pre_calib');
+
+  phase          = 'pre_calib';
+  calibStartTime = performance.now();
+  holdStartTime  = 0;
+  isHolding      = false;
+  calibrating    = true;
+  lastLogTime    = 0;
+  risingTonePlayed = false;
+  smoothedAnkleYL  = null;
+  smoothedAnkleYR  = null;
+  preCalibSnapshot = null;
+
+  _showCalibrationOverlay();
+  _updateCalibText('Stand so your full body is visible — arms relaxed at sides');
+
+  speak('Stand so the camera can see your full body from head to feet, with both arms relaxed at your sides.');
+  startDetectionLoop(onCalibrationFrame);
+}
+
+export function stopCalibration() {
+  calibrating = false;
+  stopDetectionLoop();
+}
+
+// ============================================================
+// Per-frame callback
+// ============================================================
+function onCalibrationFrame(landmarks, ctx, w, h) {
+  if (!calibrating) return;
+
+  const now     = performance.now();
+  const elapsed = now - calibStartTime;
+
+  // Timer display
+  const timerEl = document.getElementById('calibration-timer');
+  if (timerEl) timerEl.textContent = (elapsed / 1000).toFixed(0) + 's / 30s';
+
+  // Timeout
+  if (elapsed > TIMEOUT_MS) {
+    debugError('CALIB', 'Calibration TIMEOUT in phase: ' + phase);
+    stopCalibration();
+    document.getElementById('calibration-timeout').classList.remove('hidden');
+    speak('Calibration timed out. Please try again.', 'high');
+    return;
+  }
+
+  // Draw appropriate ghost
+  if (phase === 'pre_calib') drawStandingGhost(ctx, w, h);
+  else drawCalibrationGhost(ctx, w, h);
+
+  // No landmarks
+  if (!landmarks) {
+    drawCalibrationInstruction(ctx, w, h, 'Step closer — camera cannot see you');
+    _updateCalibText('Step closer to the camera');
+    updateCalibrationChecklist([
+      { label: 'Full body visible', pass: false },
+      { label: 'Ankles in frame', pass: false },
+      { label: 'Distance OK', pass: false }
+    ]);
+    updateCalibrationProgress(0);
+    holdStartTime = 0;
+    isHolding     = false;
+    return;
+  }
+
+  drawSkeleton(landmarks, ctx, w, h);
+
+  if (phase === 'pre_calib') {
+    _runPreCalib(landmarks, ctx, w, h, now);
+  } else {
+    _runLiftLeg(landmarks, ctx, w, h, now);
+  }
+}
+
+// ============================================================
+// Phase 1: Pre-calibration (full body in frame, arms relaxed)
+// ============================================================
+function _runPreCalib(landmarks, ctx, w, h, now) {
+  const lShoulder = landmarks[11];
+  const rShoulder = landmarks[12];
+  const lHip      = landmarks[23];
+  const rHip      = landmarks[24];
+  const lAnkle    = landmarks[27];
+  const rAnkle    = landmarks[28];
+  const lWrist    = landmarks[15];
+  const rWrist    = landmarks[16];
+
+  // Gate A: core joints visible
+  const coreVis =
+    lShoulder && rShoulder && lHip && rHip &&
+    (lShoulder.visibility ?? 0) >= MIN_CORE_CONF &&
+    (rShoulder.visibility ?? 0) >= MIN_CORE_CONF &&
+    (lHip.visibility ?? 0) >= MIN_CORE_CONF &&
+    (rHip.visibility ?? 0) >= MIN_CORE_CONF;
+
+  // Gate B: both ankles visible (needed for standing check + arm length)
+  const anklesVis =
+    lAnkle && rAnkle &&
+    (lAnkle.visibility ?? 0) >= MIN_ANKLE_CONF &&
+    (rAnkle.visibility ?? 0) >= MIN_ANKLE_CONF;
+
+  // Gate C: body height span (distance check) — shoulder-to-ankle
+  let bodySpan = 0;
+  if (coreVis && anklesVis) {
+    const shoulderMidY = (lShoulder.y + rShoulder.y) / 2;
+    const ankleMidY    = (lAnkle.y   + rAnkle.y)   / 2;
+    bodySpan = Math.abs(ankleMidY - shoulderMidY);
+  }
+  const threshold = isHolding ? EXIT_BODY_SPAN : MIN_BODY_SPAN;
+  const gateC     = coreVis && anklesVis && bodySpan >= threshold;
+
+  const allPassed = coreVis && anklesVis && gateC;
+
+  // Throttled log
+  if (now - lastLogTime > 1200) {
+    debugLog('CALIB', 'pre_calib gates', {
+      coreVis, anklesVis,
+      bodySpan: bodySpan.toFixed(3), gateC, allPassed
+    });
+    lastLogTime = now;
+  }
+
+  // Instruction
+  let msg;
+  if (!coreVis)    msg = 'Step closer — upper body must be fully visible';
+  else if (!anklesVis) msg = 'Step back so your full body fits in frame';
+  else if (!gateC) msg = 'Step back — you are too close to the camera';
+  else             msg = 'Hold still…';
+
+  drawCalibrationInstruction(ctx, w, h, msg);
+  _updateCalibText(msg);
+
+  updateCalibrationChecklist([
+    { label: 'Full body visible', pass: coreVis && anklesVis },
+    { label: 'Ankles in frame',   pass: !!anklesVis },
+    { label: 'Distance OK',       pass: gateC }
+  ]);
+
+  if (allPassed) {
+    if (!isHolding) {
+      holdStartTime    = now;
+      isHolding        = true;
+      risingTonePlayed = false;
+    }
+    if (!risingTonePlayed) {
+      playRisingTone(PRECALIB_CONFIRM_MS);
+      risingTonePlayed = true;
+    }
+    const held     = now - holdStartTime;
+    const fraction = Math.min(1, held / PRECALIB_CONFIRM_MS);
+    updateCalibrationProgress(fraction);
+
+    if (held >= PRECALIB_CONFIRM_MS) {
+      _capturePreCalib(landmarks, w, h);
+    }
+  } else {
+    if (isHolding) debugLog('CALIB', 'pre_calib hold broken');
+    holdStartTime    = 0;
+    isHolding        = false;
+    risingTonePlayed = false;
+    updateCalibrationProgress(0);
+  }
+}
+
+function _capturePreCalib(landmarks, w, h) {
+  const ls = landmarks[11], rs = landmarks[12];
+  const lh = landmarks[23], rh = landmarks[24];
+  const la = landmarks[27], ra = landmarks[28];
+  const lw = landmarks[15], rw = landmarks[16];
+
+  // Arm length: average of L and R shoulder-to-wrist distance
+  let armL = ARM_LENGTH_FALLBACK;
+  let armR = ARM_LENGTH_FALLBACK;
+
+  if (lw && (lw.visibility ?? 0) >= MIN_WRIST_CONF && ls) {
+    const raw = Math.abs(lw.y - ls.y);
+    if (raw >= MIN_ARM_LENGTH && raw <= MAX_ARM_LENGTH) armL = raw;
+  }
+  if (rw && (rw.visibility ?? 0) >= MIN_WRIST_CONF && rs) {
+    const raw = Math.abs(rw.y - rs.y);
+    if (raw >= MIN_ARM_LENGTH && raw <= MAX_ARM_LENGTH) armR = raw;
+  }
+  const armLengthNorm = (armL + armR) / 2;
+
+  const standingAnkleYNorm = ((la.y + ra.y) / 2);
+
+  preCalibSnapshot = {
+    armLengthNorm,
+    standingAnkleYNorm,
+    lAnkleXNorm: la.x,
+    rAnkleXNorm: ra.x,
+    lShoulderXNorm: ls.x,
+    rShoulderXNorm: rs.x,
+    lShoulderYNorm: ls.y,
+    rShoulderYNorm: rs.y
+  };
+
+  debugLog('CALIB', 'pre_calib captured', preCalibSnapshot);
+  playCalibrationBeep();
+
+  // Transition to lift_leg phase
+  phase          = 'lift_leg';
+  calibStartTime = performance.now();
+  holdStartTime  = 0;
+  isHolding      = false;
+  risingTonePlayed = false;
+  smoothedAnkleYL = null;
+  smoothedAnkleYR = null;
+
+  _updateCalibText('Lift one leg to start — balance on the other');
+  speak('Now lift one leg off the floor. Keep your balance and hold still.', 'high');
+}
+
+// ============================================================
+// Phase 2: Lift-leg detection (Policy D)
+// ============================================================
+function _runLiftLeg(landmarks, ctx, w, h, now) {
+  const lAnkle = landmarks[27];
+  const rAnkle = landmarks[28];
+  const lShoulder = landmarks[11];
+  const rShoulder = landmarks[12];
+
+  const coreVis = lShoulder && rShoulder &&
+    (lShoulder.visibility ?? 0) >= MIN_CORE_CONF &&
+    (rShoulder.visibility ?? 0) >= MIN_CORE_CONF;
+
+  const anklesAvail =
+    lAnkle && (lAnkle.visibility ?? 0) >= MIN_ANKLE_CONF &&
+    rAnkle && (rAnkle.visibility ?? 0) >= MIN_ANKLE_CONF;
+
+  // EMA-smooth ankle Y values (Policy G)
+  if (anklesAvail) {
+    const alpha = EMA_ALPHA;
+    smoothedAnkleYL = smoothedAnkleYL === null
+      ? lAnkle.y : alpha * lAnkle.y + (1 - alpha) * smoothedAnkleYL;
+    smoothedAnkleYR = smoothedAnkleYR === null
+      ? rAnkle.y : alpha * rAnkle.y + (1 - alpha) * smoothedAnkleYR;
+  }
+
+  // Policy D: liftedRight = leftAnkleY − rightAnkleY > 0.05
+  let detectedSide = null;
+  if (smoothedAnkleYL !== null && smoothedAnkleYR !== null) {
+    const diff = smoothedAnkleYL - smoothedAnkleYR;
+    const threshold = isHolding ? ANKLE_ASYM_EXIT : ANKLE_ASYM_ENTER;
+    if (diff > threshold)  detectedSide = 'right';  // left lower → right raised
+    if (diff < -threshold) detectedSide = 'left';   // right lower → left raised
+  }
+
+  const allPassed = coreVis && anklesAvail && detectedSide !== null;
+
+  if (now - lastLogTime > 1200) {
+    debugLog('CALIB', 'lift_leg', {
+      smoothedAnkleYL: smoothedAnkleYL?.toFixed(3),
+      smoothedAnkleYR: smoothedAnkleYR?.toFixed(3),
+      diff: (smoothedAnkleYL !== null ? (smoothedAnkleYL - smoothedAnkleYR).toFixed(3) : 'n/a'),
+      detectedSide,
+      allPassed
+    });
+    lastLogTime = now;
+  }
+
+  let msg;
+  if (!coreVis)      msg = 'Upper body must be visible — step back';
+  else if (!anklesAvail) msg = 'Make sure both feet are visible';
+  else if (!detectedSide) msg = 'Lift one leg — try raising it a bit higher';
+  else msg = 'Hold still — ' + (detectedSide === 'left' ? 'left' : 'right') + ' leg lifted!';
+
+  drawCalibrationInstruction(ctx, w, h, msg);
+  _updateCalibText(msg);
+
+  updateCalibrationChecklist([
+    { label: 'Standing upright',    pass: !!coreVis },
+    { label: 'Both feet visible',   pass: !!anklesAvail },
+    { label: 'One leg lifted',      pass: !!detectedSide }
+  ]);
+
+  if (allPassed) {
+    if (!isHolding) {
+      holdStartTime    = now;
+      isHolding        = true;
+      risingTonePlayed = false;
+    }
+    if (!risingTonePlayed) {
+      playRisingTone(LIFT_CONFIRM_MS);
+      risingTonePlayed = true;
+    }
+    const held     = now - holdStartTime;
+    const fraction = Math.min(1, held / LIFT_CONFIRM_MS);
+    updateCalibrationProgress(fraction);
+
+    if (held >= LIFT_CONFIRM_MS) {
+      _captureLiftLeg(landmarks, detectedSide);
+    }
+  } else {
+    if (isHolding) debugLog('CALIB', 'lift_leg hold broken (side: ' + detectedSide + ')');
+    holdStartTime    = 0;
+    isHolding        = false;
+    risingTonePlayed = false;
+    updateCalibrationProgress(0);
+  }
+}
+
+function _captureLiftLeg(landmarks, liftedSide) {
+  const snap  = preCalibSnapshot;
+  const lAnkle = landmarks[27];
+  const rAnkle = landmarks[28];
+
+  // Lifted ankle X: current position of the lifted side's ankle
+  const liftedAnkleXNorm = liftedSide === 'left'
+    ? (lAnkle?.x ?? snap.lAnkleXNorm)
+    : (rAnkle?.x ?? snap.rAnkleXNorm);
+
+  calibrationData = {
+    armLengthNorm:      snap.armLengthNorm,
+    liftedSide,
+    liftedAnkleXNorm,
+    standingAnkleYNorm: snap.standingAnkleYNorm,
+    liftedAnkleXNorm_L: snap.lAnkleXNorm,
+    liftedAnkleXNorm_R: snap.rAnkleXNorm,
+    lShoulderXNorm:     snap.lShoulderXNorm,
+    rShoulderXNorm:     snap.rShoulderXNorm,
+    lShoulderYNorm:     snap.lShoulderYNorm,
+    rShoulderYNorm:     snap.rShoulderYNorm,
+    timestamp:          Date.now()
+  };
+
+  debugLog('CALIB', 'lift_leg CONFIRMED', calibrationData);
+  playCalibrationBeep();
+
+  stopCalibration();
+  document.getElementById('calibration-overlay').classList.add('hidden');
+  onCalibrationComplete();
+}
+
+// ============================================================
+// Helpers
+// ============================================================
+function _showCalibrationOverlay() {
+  document.getElementById('calibration-overlay').classList.remove('hidden');
+  document.getElementById('activity-hud').classList.add('hidden');
+  document.getElementById('calibration-timeout').classList.add('hidden');
+}
+
+function _updateCalibText(msg) {
+  const el = document.getElementById('calibration-text');
+  if (el) {
+    el.style.visibility = 'visible';
+    el.textContent = msg;
+  }
+}
