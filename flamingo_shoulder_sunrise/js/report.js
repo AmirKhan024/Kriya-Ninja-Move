@@ -119,6 +119,16 @@ export function renderReport(appState) {
           <div class="metric-label">Overall Score</div>
           <div class="metric-subtitle">Age-adjusted performance</div>
         </div>
+        <div class="metric-card">
+          <div class="metric-value">${scores.paaLeftArm}° / ${scores.paaRightArm}°</div>
+          <div class="metric-label">Shoulder Reach L / R</div>
+          <div class="metric-subtitle">Peak flexion angle per arm</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-value">${scores.symmetryIndex}%</div>
+          <div class="metric-label">Symmetry</div>
+          <div class="metric-subtitle">L/R difference — lower is better</div>
+        </div>
       </div>
     </div>
 

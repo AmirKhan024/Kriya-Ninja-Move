@@ -94,6 +94,10 @@ let leg2RedPops   = 0;
 let leg1Reps      = 0;
 let leg2Reps      = 0;
 
+// Peak shoulder-flexion angles (deg) — updated every frame while pose present
+let paaLeftArm  = 0;   // peak left-arm shoulder-flexion angle across whole session
+let paaRightArm = 0;   // peak right-arm shoulder-flexion angle across whole session
+
 // Current leg metrics (references to active leg)
 function currentGreenHits()    { return phaseState === 'leg1_play' ? leg1GreenHits : leg2GreenHits; }
 function currentReps()         { return phaseState === 'leg1_play' ? leg1Reps : leg2Reps; }
@@ -158,6 +162,7 @@ export function startActivity() {
   leg1GreenHits = leg2GreenHits = 0;
   leg1RedPops   = leg2RedPops   = 0;
   leg1Reps      = leg2Reps      = 0;
+  paaLeftArm    = paaRightArm   = 0;
 
   armsState    = 'down';
   leftBallHit  = false;
@@ -248,6 +253,22 @@ function onGameFrame(landmarks, ctx, w, h) {
 }
 
 // ============================================================
+// Shoulder-flexion angle helper (RR1 convention: 0°=arm down, 180°=overhead)
+// Uses NORMALISED landmark coords (.x and .y are 0..1).
+// ============================================================
+function shoulderFlexionDeg(shoulder, hip, wrist) {
+  if (!shoulder || !hip || !wrist) return 0;
+  const ax = hip.x - shoulder.x,   ay = hip.y - shoulder.y;     // torso-down vector
+  const bx = wrist.x - shoulder.x, by = wrist.y - shoulder.y;   // arm vector
+  const dot = ax * bx + ay * by;
+  const magA = Math.hypot(ax, ay), magB = Math.hypot(bx, by);
+  if (magA === 0 || magB === 0) return 0;
+  let cos = dot / (magA * magB);
+  cos = Math.max(-1, Math.min(1, cos));
+  return Math.acos(cos) * 180 / Math.PI;
+}
+
+// ============================================================
 // Play phase (shared for both legs)
 // ============================================================
 function _handlePlayPhase(landmarks, ctx, w, h, now, legNum) {
@@ -285,6 +306,12 @@ function _handlePlayPhase(landmarks, ctx, w, h, now, legNum) {
       smLiftedAnkleY = smLiftedAnkleY === null
         ? liftedAnkle.y : alpha * liftedAnkle.y + (1 - alpha) * smLiftedAnkleY;
     }
+
+    // Peak shoulder-flexion angle capture (PAA) — BlazePose indices L:11,23,15 R:12,24,16
+    const flexL = shoulderFlexionDeg(landmarks[11], landmarks[23], landmarks[15]);
+    const flexR = shoulderFlexionDeg(landmarks[12], landmarks[24], landmarks[16]);
+    if (flexL > paaLeftArm)  paaLeftArm  = flexL;
+    if (flexR > paaRightArm) paaRightArm = flexR;
   }
 
   // ---- Green ball positions (dynamic, follow shoulders) ----
@@ -728,6 +755,8 @@ function _endGame() {
     leg1Net,
     leg2Net,
     totalScore,
+    paaLeftArm:  Math.round(paaLeftArm),
+    paaRightArm: Math.round(paaRightArm),
     liftedFirst:   calibrationData.liftedSide || 'left',
     elapsed:       Math.round(elapsed)
   };

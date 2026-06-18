@@ -117,6 +117,16 @@ export function renderReport(appState) {
           <div class="metric-label">Overall Score</div>
           <div class="metric-subtitle">Age-adjusted reflex performance</div>
         </div>
+        <div class="metric-card">
+          <div class="metric-value">${Math.round(scores.rcs)}</div>
+          <div class="metric-label">Reflex Capacity</div>
+          <div class="metric-subtitle">Weighted points score (RCS)</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-value">${Math.round(scores.sri)}%</div>
+          <div class="metric-label">W3 Sustain</div>
+          <div class="metric-subtitle">Dense-window hit rate</div>
+        </div>
       </div>
     </div>
 

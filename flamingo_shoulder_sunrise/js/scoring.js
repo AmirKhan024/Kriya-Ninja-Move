@@ -1,29 +1,40 @@
 // scoring.js — FA6 Flamingo Shoulder Sunrise scoring pipeline
-// Raw data → bandFA6Leg → MATRIX_50_50 → age norm → conditioned → musculage
-// Spec: kriya-move-game-library.md §FA6 Scoring
+// Raw data → ROM bands (PAA×SI 60/40) × Balance Stability Factor → age norm → musculage
+// Framework: RR1 Shoulder Sunrise with Balance Baron breach overlay
 
 import { debugLog, debugError, debugWarn, guardNaN } from './debug.js';
 
 // ============================================================
 // Band score lookup: index 0..4 → percentage score
 // ============================================================
-const BAND_PCT = [61, 71, 81, 91, 100];
+const BAND_PCT = [60, 70, 80, 90, 100];
 
-// bandFA6Leg: net per leg (0..50) → band index 0..4
-// Thresholds from kriya-move-game-library.md §FA6
-export function bandFA6Leg(net) {
-  if (net >= 45) return 4;   // ≥9 clean reaches, ≤1 drop
-  if (net >= 40) return 3;
-  if (net >= 30) return 2;
-  if (net >= 20) return 1;
-  return 0;
+// Y axis (60%): PAA — peak shoulder-flexion angle (avg deg) → band index 0..4
+function bandFA6PAA(deg) {
+  if (deg >= 150) return 4;   // 100%
+  if (deg >= 130) return 3;   //  90%
+  if (deg >= 110) return 2;   //  80%
+  if (deg >=  90) return 1;   //  70%
+  return 0;                   //  60%
 }
 
-// MATRIX_50_50: preCond = 0.50 * BAND_PCT[xBand] + 0.50 * BAND_PCT[yBand]
-// X = leg1Net band, Y = leg2Net band (equally weighted — asymmetry is clinically meaningful)
-function computeMatrix50_50(xBand, yBand) {
-  return 0.50 * BAND_PCT[xBand] + 0.50 * BAND_PCT[yBand];
+// X axis (40%): Symmetry Index % (lower = better) → band index 0..4
+function bandFA6SI(si) {
+  if (si <=  5) return 4;     // 100%  (0–5%)
+  if (si <= 10) return 3;     //  90%  (5–10%)
+  if (si <= 20) return 2;     //  80%  (10–20%)
+  if (si <= 30) return 1;     //  70%  (20–30%)
+  return 0;                   //  60%  (>30%)
 }
+
+// Weighted matrix: yWeight × BAND_PCT[yBand] + xWeight × BAND_PCT[xBand]
+function computeMatrix(yBand, xBand, yWeight, xWeight) {
+  return yWeight * BAND_PCT[yBand] + xWeight * BAND_PCT[xBand];
+}
+
+// Balance Stability Factor tunable constants
+const FA6_DROP_PENALTY = 0.04;   // each leg-drop breach costs 4% of ROM score
+const FA6_BSF_FLOOR    = 0.80;   // balance can never pull score below 80% of ROM value
 
 // ============================================================
 // Pre-conditioned band for age-norm lookup
@@ -69,6 +80,8 @@ function checkPlausibility(raw) {
   if (raw.leg2Net  > 50)       issues.push('leg2Net > 50');
   if (raw.totalScore > 100)    issues.push('totalScore > 100');
   if (raw.elapsed  > 180000)   issues.push('elapsed > 180 s');
+  if (raw.paaLeftArm  > 180)   issues.push('paaLeftArm > 180');
+  if (raw.paaRightArm > 180)   issues.push('paaRightArm > 180');
 
   if (issues.length > 0) {
     debugWarn('SCORE', 'Plausibility issues', issues);
@@ -90,22 +103,36 @@ export function calculateScores(rawData, userAge) {
 
   const leg1Net = guardNaN(rawData.leg1Net, 0, 'leg1Net');
   const leg2Net = guardNaN(rawData.leg2Net, 0, 'leg2Net');
+  const paaL    = guardNaN(rawData.paaLeftArm,  0, 'paaLeftArm');
+  const paaR    = guardNaN(rawData.paaRightArm, 0, 'paaRightArm');
+  const paaAvg  = (paaL + paaR) / 2;
+  const symmetryIndex = (paaAvg === 0) ? 100 : Math.abs(paaL - paaR) / paaAvg * 100;
 
   debugLog('SCORE', 'Input', {
-    leg1Net, leg2Net, totalScore: rawData.totalScore, age: userAge
+    leg1Net, leg2Net, paaL, paaR, paaAvg: paaAvg.toFixed(1),
+    si: symmetryIndex.toFixed(1), age: userAge
   });
 
-  // Step 1: Band lookup (per-leg, mirrors BB per-leg pattern)
-  const xBand = bandFA6Leg(leg1Net);
-  const yBand = bandFA6Leg(leg2Net);
-  debugLog('SCORE', 'Bands | X(leg1)=' + xBand + ' Y(leg2)=' + yBand);
+  // Step 1: Band lookup — Y = PAA (primary 60%), X = SI (secondary 40%)
+  const yBand = bandFA6PAA(paaAvg);
+  const xBand = bandFA6SI(symmetryIndex);
+  debugLog('SCORE', 'Bands | Y(PAA)=' + yBand + ' X(SI)=' + xBand);
 
-  // Step 2: MATRIX_50_50
-  const preConditioned = computeMatrix50_50(xBand, yBand);
-  debugLog('SCORE', 'Pre-conditioned | 0.50×' + BAND_PCT[xBand] + ' + 0.50×' + BAND_PCT[yBand] + ' = ' + preConditioned.toFixed(2));
+  // Step 2: ROM matrix (60/40)
+  const romPreCond = computeMatrix(yBand, xBand, 0.60, 0.40);
+  debugLog('SCORE', 'ROM pre-cond | 0.60×' + BAND_PCT[yBand] + ' + 0.40×' + BAND_PCT[xBand] + ' = ' + romPreCond.toFixed(2));
 
-  if (preConditioned < 60 || preConditioned > 100) {
-    debugError('SCORE', 'Pre-conditioned out of range [60,100]', { preConditioned });
+  // Step 3: Balance Stability Factor (leg-drop breach overlay)
+  const totalBreaches = (rawData.leg1RedPops || 0) + (rawData.leg2RedPops || 0);
+  const balanceStabilityFactor = Math.max(FA6_BSF_FLOOR, 1 - FA6_DROP_PENALTY * totalBreaches);
+  debugLog('SCORE', 'BSF | breaches=' + totalBreaches + ' factor=' + balanceStabilityFactor.toFixed(2));
+
+  // Final pre-conditioned score (clamp 0..100)
+  const preConditioned = Math.max(0, Math.min(100, romPreCond * balanceStabilityFactor));
+  debugLog('SCORE', 'Pre-conditioned | ' + romPreCond.toFixed(2) + ' × ' + balanceStabilityFactor.toFixed(2) + ' = ' + preConditioned.toFixed(2));
+
+  if (preConditioned < 0 || preConditioned > 100) {
+    debugError('SCORE', 'Pre-conditioned out of range [0,100]', { preConditioned });
   }
 
   // Step 3: Age normalisation
@@ -218,6 +245,12 @@ export function calculateScores(rawData, userAge) {
     interpretation,
     recTitle,
     recommendation,
-    plausible
+    plausible,
+    paaLeftArm:             paaL,
+    paaRightArm:            paaR,
+    paaAvg:                 Math.round(paaAvg * 10) / 10,
+    symmetryIndex:          Math.round(symmetryIndex * 10) / 10,
+    balanceStabilityFactor: Math.round(balanceStabilityFactor * 100) / 100,
+    totalBreaches
   };
 }

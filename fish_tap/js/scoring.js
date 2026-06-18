@@ -1,35 +1,35 @@
 // scoring.js — NN6 Fish Tap scoring pipeline
-// Raw data → bands → MATRIX_70_30 → age norm → conditioned → musculage
-// Thresholds from kriya-move-game-library.md §NN6 Scoring
+// Raw data → bands → MATRIX_60_40 → age norm → conditioned → musculage
+// Framework: Reflex Capacity (RCS, 60%) × Sustained Reflex Index (SRI, 40%)
 
 import { debugLog, debugError, debugWarn, guardNaN } from './debug.js';
 
 // ============================================================
 // Band score lookup: index 0..4 → percentage score
 // ============================================================
-const BAND_PCT = [61, 71, 81, 91, 100];
+const BAND_PCT = [60, 70, 80, 90, 100];
 
-// X axis (70%): totalPoints (0–100)
-function bandNN6Total(p) {
-  if (p >= 85) return 4;
-  if (p >= 70) return 3;
-  if (p >= 55) return 2;
-  if (p >= 40) return 1;
-  return 0;
+// Y axis (60%): Reflex Capacity Score (totalPoints 0–100) → band index 0..4
+function bandNN6Capacity(rcs) {
+  if (rcs >= 85) return 4;   // 100%
+  if (rcs >= 70) return 3;   //  90%
+  if (rcs >= 55) return 2;   //  80%
+  if (rcs >= 40) return 1;   //  70%
+  return 0;                  //  60%
 }
 
-// Y axis (30%): w3Points (0–60)
-function bandNN6Late(p) {
-  if (p >= 48) return 4;
-  if (p >= 36) return 3;
-  if (p >= 24) return 2;
-  if (p >= 12) return 1;
-  return 0;
+// X axis (40%): Sustained Reflex Index — W3 hit-rate % (0–100) → band index 0..4
+function bandNN6Sustain(sri) {
+  if (sri >= 66) return 4;   // 100%  (≥20/30)
+  if (sri >= 50) return 3;   //  90%  (≥15/30)
+  if (sri >= 34) return 2;   //  80%  (≥~10/30)
+  if (sri >= 17) return 1;   //  70%  (≥~5/30)
+  return 0;                  //  60%
 }
 
-// MATRIX_70_30: preCond = 0.70 * BAND_PCT[xBand] + 0.30 * BAND_PCT[yBand]
-function computeMatrix70_30(xBand, yBand) {
-  return 0.70 * BAND_PCT[xBand] + 0.30 * BAND_PCT[yBand];
+// Weighted matrix: yWeight × BAND_PCT[yBand] + xWeight × BAND_PCT[xBand]
+function computeMatrix(yBand, xBand, yWeight, xWeight) {
+  return yWeight * BAND_PCT[yBand] + xWeight * BAND_PCT[xBand];
 }
 
 // ============================================================
@@ -76,6 +76,10 @@ function checkPlausibility(raw) {
   if (raw.totalPoints > 100) issues.push('totalPoints > 100');
   if (raw.hits    > 60)  issues.push('hits > 60');
   if (raw.elapsed > 35000) issues.push('elapsed > 35s');
+  if (raw.spawnedW1 > 12) issues.push('spawnedW1 > 12');
+  if (raw.spawnedW2 > 22) issues.push('spawnedW2 > 22');
+  if (raw.spawnedW3 > 32) issues.push('spawnedW3 > 32');
+  if (raw.w3Taps > (raw.spawnedW3 ?? 30)) issues.push('w3Taps > spawnedW3');
 
   if (issues.length > 0) {
     debugWarn('SCORE', 'Plausibility issues', issues);
@@ -97,21 +101,32 @@ export function calculateScores(rawData, userAge) {
 
   const totalPoints = guardNaN(rawData.totalPoints, 0, 'totalPoints');
   const w3Points    = guardNaN(rawData.w3Points,    0, 'w3Points');
+  const w3TapsRaw   = guardNaN(rawData.w3Taps,      0, 'w3Taps');
+  const spawnedW3   = guardNaN(rawData.spawnedW3,   0, 'spawnedW3');
+
+  // Reflex Capacity Score: totalPoints is already 0–100
+  const rcs = Math.max(0, Math.min(100, totalPoints));
+
+  // Sustained Reflex Index: W3 hit-rate %; fall back to denominator 30 if spawnedW3 absent/0
+  const sriDenom = (spawnedW3 > 0) ? spawnedW3 : 30;
+  const sri = Math.max(0, Math.min(100, w3TapsRaw / sriDenom * 100));
 
   debugLog('SCORE', 'Input', {
     totalPoints: totalPoints.toFixed(1),
     w3Points:    w3Points.toFixed(1),
+    rcs:         rcs.toFixed(1),
+    sri:         sri.toFixed(1),
     age:         userAge
   });
 
-  // Step 1: Band lookup
-  const xBand = bandNN6Total(totalPoints);
-  const yBand = bandNN6Late(w3Points);
-  debugLog('SCORE', `Bands | X(total)=${xBand} Y(w3)=${yBand}`);
+  // Step 1: Band lookup — Y = RCS (primary 60%), X = SRI (secondary 40%)
+  const yBand = bandNN6Capacity(rcs);
+  const xBand = bandNN6Sustain(sri);
+  debugLog('SCORE', `Bands | Y(RCS)=${yBand} X(SRI)=${xBand}`);
 
-  // Step 2: MATRIX_70_30
-  const preConditioned = computeMatrix70_30(xBand, yBand);
-  debugLog('SCORE', `Pre-conditioned | 0.70×${BAND_PCT[xBand]} + 0.30×${BAND_PCT[yBand]} = ${preConditioned.toFixed(2)}`);
+  // Step 2: Weighted matrix (60/40)
+  const preConditioned = computeMatrix(yBand, xBand, 0.60, 0.40);
+  debugLog('SCORE', `Pre-conditioned | 0.60×${BAND_PCT[yBand]} + 0.40×${BAND_PCT[xBand]} = ${preConditioned.toFixed(2)}`);
 
   if (preConditioned < 60 || preConditioned > 100) {
     debugError('SCORE', 'Pre-conditioned out of matrix range [60,100]', { preConditioned });
@@ -212,6 +227,8 @@ export function calculateScores(rawData, userAge) {
     musculage,
     musculageWarning,
     ageDiff:        Math.round(ageDiff * 10) / 10,
+    rcs:  Math.round(rcs * 10) / 10,
+    sri:  Math.round(sri * 10) / 10,
     interpretation,
     recTitle,
     recommendation,
