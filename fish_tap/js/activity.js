@@ -32,8 +32,8 @@ const WINDOW_SCHEDULE = {
 };
 
 const FISH_RADIUS   = 36;   // canvas px
-const FPS_ASSUMED   = 60;                           // animation frame rate used to convert time → px/frame
 const CROSS_SECONDS = { 1: 2.2, 2: 1.7, 3: 1.3 }; // seconds for a fish to cross the screen, per window
+const MAX_FRAME_DT  = 0.25;                         // clamp (s): cap movement after a stall/tab-switch so fish never teleport
 const TAP_RADIUS    = 50;   // extra touch reach beyond fish radius
 const POSE_LOST_MS = 3000; // ms before warning triggers
 
@@ -57,6 +57,7 @@ let activeFish  = [];
 let popEffects  = [];
 let nextFishId  = 0;
 let lastSpawnTime = 0;
+let lastFishUpdate = 0;   // performance.now() of the previous fish-movement update (for dt)
 let spawnedW1 = 0, spawnedW2 = 0, spawnedW3 = 0;
 
 let isPoseLost  = false;
@@ -87,6 +88,7 @@ export function startActivity() {
   popEffects = [];
   nextFishId = 0;
   lastSpawnTime = performance.now();
+  lastFishUpdate = performance.now();
   spawnedW1 = spawnedW2 = spawnedW3 = 0;
 
   isPoseLost = false;
@@ -236,7 +238,7 @@ function spawnFish(now, w, h) {
   const cx  = w + FISH_RADIUS;                              // just off canvas-right edge
   const cy  = h * 0.18 + Math.random() * h * 0.64;         // random in middle 64% vertically
   // Speed scales with canvas width so the swim feels identical on every device, and faster than before.
-  const spd = (w + FISH_RADIUS) / (CROSS_SECONDS[gameWindow] * FPS_ASSUMED);
+  const spd = (w + FISH_RADIUS) / CROSS_SECONDS[gameWindow];   // pixels PER SECOND (frame-rate independent)
 
   activeFish.push({
     id:        nextFishId++,
@@ -255,7 +257,7 @@ function spawnFish(now, w, h) {
   else spawnedW3++;
 
   if (DEBUG_CONFIG.logSpawn) {
-    debugLog('SPAWN', `W${gameWindow} fish#${nextFishId - 1} speed=${spd.toFixed(1)}`);
+    debugLog('SPAWN', `W${gameWindow} fish#${nextFishId - 1} speed=${spd.toFixed(1)}px/s`);
   }
 }
 
@@ -263,6 +265,11 @@ function spawnFish(now, w, h) {
 // Fish update — move, check taps, count misses
 // ============================================================
 function updateFish(now, handPoints) {
+  let dt = (now - lastFishUpdate) / 1000;      // seconds since previous update
+  lastFishUpdate = now;
+  if (dt > MAX_FRAME_DT) dt = MAX_FRAME_DT;     // stall/tab-switch guard — prevents teleport
+  if (dt < 0) dt = 0;
+
   const toRemove = [];
 
   for (const fish of activeFish) {
@@ -274,7 +281,7 @@ function updateFish(now, handPoints) {
     }
 
     // Move leftward in canvas
-    fish.cx -= fish.speed;
+    fish.cx -= fish.speed * dt;       // per second × elapsed time (frame-rate independent)
 
     // Exited left edge of canvas (swum off-screen right)
     if (fish.cx < -(fish.radius * 2)) {
