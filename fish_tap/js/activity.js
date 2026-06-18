@@ -24,10 +24,11 @@ const GAME_DURATION = 30000;  // ms
 const W1_END        = 10000;
 const W2_END        = 20000;
 
+const SPAWN_TAIL_BUFFER = 2500; // ms reserved at the end of each window so the last fish is tappable
 const WINDOW_SCHEDULE = {
-  1: { spawnInterval: 1000, pointsPerTap: 1.0, maxFish: 10 },
-  2: { spawnInterval: 500,  pointsPerTap: 1.5, maxFish: 20 },
-  3: { spawnInterval: 333,  pointsPerTap: 2.0, maxFish: 30 }
+  1: { spawnInterval: 750, pointsPerTap: 1.0, maxFish: 10 }, // (10000-2500)/10
+  2: { spawnInterval: 375, pointsPerTap: 1.5, maxFish: 20 }, // (10000-2500)/20
+  3: { spawnInterval: 250, pointsPerTap: 2.0, maxFish: 30 }  // (10000-2500)/30
 };
 
 const FISH_RADIUS  = 36;   // canvas px
@@ -43,11 +44,13 @@ let startTime  = 0;
 let gameWindow = 1;
 let w2Started  = false;
 let w3Started  = false;
+let forceSpawnNow = true;   // fire a spawn immediately at the start of each window
 
 let w1Taps = 0, w2Taps = 0, w3Taps = 0;
 let w1Points = 0, w2Points = 0, w3Points = 0;
 let sharkPenalties = 0;
 let hits = 0, misses = 0;
+let missW1 = 0, missW2 = 0, missW3 = 0;
 
 let activeFish  = [];
 let popEffects  = [];
@@ -71,11 +74,13 @@ export function startActivity() {
   gameWindow = 1;
   w2Started  = false;
   w3Started  = false;
+  forceSpawnNow = true;
 
   w1Taps = w2Taps = w3Taps = 0;
   w1Points = w2Points = w3Points = 0;
   sharkPenalties = 0;
   hits = misses = 0;
+  missW1 = missW2 = missW3 = 0;
 
   activeFish = [];
   popEffects = [];
@@ -139,6 +144,7 @@ function onGameFrame(landmarks, ctx, w, h) {
     w2Started  = true;
     gameWindow = 2;
     lastSpawnTime = now;
+    forceSpawnNow = true;
     debugLog('GAME', 'Window 2 start');
     if (lastWindowAlerted !== 2) {
       lastWindowAlerted = 2;
@@ -150,6 +156,7 @@ function onGameFrame(landmarks, ctx, w, h) {
     w3Started  = true;
     gameWindow = 3;
     lastSpawnTime = now;
+    forceSpawnNow = true;
     debugLog('GAME', 'Window 3 start');
     if (lastWindowAlerted !== 3) {
       lastWindowAlerted = 3;
@@ -221,8 +228,8 @@ function spawnFish(now, w, h) {
   const spawned  = gameWindow === 1 ? spawnedW1 : gameWindow === 2 ? spawnedW2 : spawnedW3;
 
   if (spawned >= sched.maxFish) return;
-  if (now - lastSpawnTime < sched.spawnInterval) return;
-
+  if (!forceSpawnNow && (now - lastSpawnTime < sched.spawnInterval)) return;
+  forceSpawnNow = false;
   lastSpawnTime = now;
 
   const cx  = w + FISH_RADIUS;                              // just off canvas-right edge
@@ -270,6 +277,9 @@ function updateFish(now, handPoints) {
     // Exited left edge of canvas (swum off-screen right)
     if (fish.cx < -(fish.radius * 2)) {
       misses++;
+      if (fish.window === 1) missW1++;
+      else if (fish.window === 2) missW2++;
+      else missW3++;
       toRemove.push(fish.id);
       continue;
     }
@@ -390,6 +400,9 @@ function endGame(elapsed) {
     totalPoints:    guardNaN(Math.round(totalPoints * 10) / 10, 0, 'total_final'),
     hits,
     misses,
+    missW1,
+    missW2,
+    missW3,
     elapsed:        Math.round(elapsed)
   };
 

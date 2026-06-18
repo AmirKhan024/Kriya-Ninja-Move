@@ -100,7 +100,7 @@ export function renderReport(appState) {
         <div class="metric-card">
           <div class="metric-value">${results.hits}</div>
           <div class="metric-label">Fish Tapped</div>
-          <div class="metric-subtitle">Out of ${results.hits + results.misses} total fish</div>
+          <div class="metric-subtitle">Out of ${(results.spawnedW1 ?? 0) + (results.spawnedW2 ?? 0) + (results.spawnedW3 ?? 0)} fish shown</div>
         </div>
         <div class="metric-card">
           <div class="metric-value">${results.misses}</div>
@@ -110,7 +110,7 @@ export function renderReport(appState) {
         <div class="metric-card">
           <div class="metric-value" style="color:${heroColor}">${scores.musculage} yrs</div>
           <div class="metric-label">Reflex Age</div>
-          <div class="metric-subtitle">Lower than your real age = faster reflexes</div>
+          <div class="metric-subtitle">At or below your real age = strong reflexes for your age</div>
         </div>
         <div class="metric-card">
           <div class="metric-value">${Math.min(100, Math.round(scores.conditioned))}/100</div>
@@ -137,17 +137,17 @@ export function renderReport(appState) {
         <div class="metric-card">
           <div class="metric-value" style="color:${pctColor(scores.w1Pct)}">${scores.w1Pct}%</div>
           <div class="metric-label">Window 1 (0–10s)</div>
-          <div class="metric-subtitle">${results.w1Taps}/10 fish · ${scores.w1Points} pts · 1pt each</div>
+          <div class="metric-subtitle">${results.w1Taps}/${results.spawnedW1 ?? 10} fish · ${scores.w1Points} pts · 1pt each</div>
         </div>
         <div class="metric-card">
           <div class="metric-value" style="color:${pctColor(scores.w2Pct)}">${scores.w2Pct}%</div>
           <div class="metric-label">Window 2 (10–20s)</div>
-          <div class="metric-subtitle">${results.w2Taps}/20 fish · ${scores.w2Points} pts · 1.5pts each</div>
+          <div class="metric-subtitle">${results.w2Taps}/${results.spawnedW2 ?? 20} fish · ${scores.w2Points} pts · 1.5pts each</div>
         </div>
         <div class="metric-card">
           <div class="metric-value" style="color:${pctColor(scores.w3Pct)}">${scores.w3Pct}%</div>
           <div class="metric-label">Window 3 (20–30s)</div>
-          <div class="metric-subtitle">${results.w3Taps}/30 fish · ${scores.w3Points} pts · 2pts each</div>
+          <div class="metric-subtitle">${results.w3Taps}/${results.spawnedW3 ?? 30} fish · ${scores.w3Points} pts · 2pts each</div>
         </div>
       </div>
     </div>

@@ -104,8 +104,16 @@ export function calculateScores(rawData, userAge) {
   const w3TapsRaw   = guardNaN(rawData.w3Taps,      0, 'w3Taps');
   const spawnedW3   = guardNaN(rawData.spawnedW3,   0, 'spawnedW3');
 
-  // Reflex Capacity Score: totalPoints is already 0–100
-  const rcs = Math.max(0, Math.min(100, totalPoints));
+  // Points available from fish actually presented (spawned). With Fix A this is ~100 on a full run;
+  // under pose-loss it is lower, so tapping all presented fish still yields RCS = 100 (fair).
+  const sp1 = guardNaN(rawData.spawnedW1, 0, 'spawnedW1');
+  const sp2 = guardNaN(rawData.spawnedW2, 0, 'spawnedW2');
+  const sp3 = guardNaN(rawData.spawnedW3, 0, 'spawnedW3');
+  const pointsPresented =
+    sp1 * 1.0 + sp2 * 1.5 + sp3 * 2.0;                 // weighted, matches the points schedule
+  const rcs = (pointsPresented > 0)
+    ? Math.max(0, Math.min(100, totalPoints / pointsPresented * 100))
+    : 0;
 
   // Sustained Reflex Index: W3 hit-rate %; fall back to denominator 30 if spawnedW3 absent/0
   const sriDenom = (spawnedW3 > 0) ? spawnedW3 : 30;
@@ -229,6 +237,7 @@ export function calculateScores(rawData, userAge) {
     ageDiff:        Math.round(ageDiff * 10) / 10,
     rcs:  Math.round(rcs * 10) / 10,
     sri:  Math.round(sri * 10) / 10,
+    pointsPresented: Math.round(pointsPresented * 10) / 10,
     interpretation,
     recTitle,
     recommendation,
