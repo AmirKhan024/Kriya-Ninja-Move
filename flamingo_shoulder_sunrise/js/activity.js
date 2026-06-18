@@ -42,6 +42,9 @@ const MAX_REPS_PER_LEG   = 5;
 const TOUCH_RADIUS       = 42;   // canvas px — green ball touch zone radius
 const RED_BALL_RADIUS    = 22;   // canvas px — red ball visual size
 const GREEN_BALL_RADIUS  = 26;   // canvas px — green ball visual size
+// Green ball sits at REACH_FACTOR × the user's shoulder→fingertip reach.
+// ≤ 1.0 guarantees it is never beyond arm length (manager's requirement). Tune 0.80–0.95 in playtest.
+const REACH_FACTOR       = 0.85;
 const POSE_LOST_MS       = 3000; // ms before pose-lost warning
 const EMA_ALPHA          = 0.30; // landmark smoothing (Policy G)
 
@@ -315,7 +318,7 @@ function _handlePlayPhase(landmarks, ctx, w, h, now, legNum) {
   }
 
   // ---- Green ball positions (dynamic, follow shoulders) ----
-  const armPx = armLengthNorm * h;
+  const armPx = armLengthNorm * h * REACH_FACTOR;   // capped to ≤ shoulder→fingertip reach
   const greenBallL = smLShoulder
     ? { x: smLShoulder.x, y: Math.max(8, smLShoulder.y - armPx) }
     : null;

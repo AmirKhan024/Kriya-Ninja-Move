@@ -40,9 +40,11 @@ const EXIT_BODY_SPAN       = 0.28;   // hysteresis: stay in-frame if above this
 const ANKLE_ASYM_ENTER     = 0.05;   // enter lifted-leg state if asymmetry > this
 const ANKLE_ASYM_EXIT      = 0.03;   // exit if asymmetry drops below this
 const EMA_ALPHA            = 0.30;   // smoothing for ankle Y during lift phase
-const ARM_LENGTH_FALLBACK  = 0.32;   // fraction of frame height if wrist not visible
-const MIN_ARM_LENGTH       = 0.18;   // minimum sane arm length
-const MAX_ARM_LENGTH       = 0.55;   // maximum sane arm length
+const ARM_LENGTH_FALLBACK  = 0.30;   // used only if no fingertip/wrist sample at all
+const MIN_ARM_LENGTH       = 0.18;   // unchanged (sane floor)
+const MAX_ARM_LENGTH       = 0.45;   // cap so a bad reading can't place the ball out of reach
+const MIN_FINGERTIP_CONF   = 0.20;   // visibility floor for the index/fingertip landmark
+const HAND_FACTOR          = 1.10;   // wrist→fingertip extension, used only when fingertip not visible
 
 // ============================================================
 // Module state
@@ -58,6 +60,8 @@ let risingTonePlayed = false;
 // Smoothed ankle values for leg-lift phase
 let smoothedAnkleYL = null;
 let smoothedAnkleYR = null;
+
+let armSamples = [];   // shoulder→fingertip vertical lengths gathered during the pre_calib hold
 
 // Snapshot from pre_calib phase (passed to lift_leg phase)
 let preCalibSnapshot = null;
@@ -93,6 +97,7 @@ export function startCalibration() {
   smoothedAnkleYL  = null;
   smoothedAnkleYR  = null;
   preCalibSnapshot = null;
+  armSamples       = [];
 
   _showCalibrationOverlay();
   _updateCalibText('Stand so your full body is visible — arms relaxed at sides');
@@ -230,6 +235,8 @@ function _runPreCalib(landmarks, ctx, w, h, now) {
       playRisingTone(PRECALIB_CONFIRM_MS);
       risingTonePlayed = true;
     }
+    const armSample = _measureArmLengthNorm(landmarks);
+    if (armSample !== null) armSamples.push(armSample);
     const held     = now - holdStartTime;
     const fraction = Math.min(1, held / PRECALIB_CONFIRM_MS);
     updateCalibrationProgress(fraction);
@@ -242,29 +249,46 @@ function _runPreCalib(landmarks, ctx, w, h, now) {
     holdStartTime    = 0;
     isHolding        = false;
     risingTonePlayed = false;
+    armSamples       = [];
     updateCalibrationProgress(0);
   }
+}
+
+// Vertical shoulder→fingertip length as a fraction of frame height, averaged across L+R.
+// Prefers the index fingertip (19/20); falls back to wrist (15/16) × HAND_FACTOR.
+function _measureArmLengthNorm(landmarks) {
+  const ls = landmarks[11], rs = landmarks[12];
+  const lw = landmarks[15], rw = landmarks[16];
+  const li = landmarks[19], ri = landmarks[20];
+  if (!ls || !rs) return null;
+  const sideLen = (shoulder, wrist, index) => {
+    if (index && (index.visibility ?? 0) >= MIN_FINGERTIP_CONF) {
+      return Math.abs(index.y - shoulder.y);                 // shoulder→fingertip (vertical)
+    }
+    if (wrist && (wrist.visibility ?? 0) >= MIN_WRIST_CONF) {
+      return Math.abs(wrist.y - shoulder.y) * HAND_FACTOR;   // estimate fingertip from the wrist
+    }
+    return null;
+  };
+  const vals = [sideLen(ls, lw, li), sideLen(rs, rw, ri)].filter(v => v !== null);
+  if (vals.length === 0) return null;
+  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+  if (avg < MIN_ARM_LENGTH || avg > MAX_ARM_LENGTH) return null;  // reject implausible frames
+  return avg;
 }
 
 function _capturePreCalib(landmarks, w, h) {
   const ls = landmarks[11], rs = landmarks[12];
   const lh = landmarks[23], rh = landmarks[24];
   const la = landmarks[27], ra = landmarks[28];
-  const lw = landmarks[15], rw = landmarks[16];
 
-  // Arm length: average of L and R shoulder-to-wrist distance
-  let armL = ARM_LENGTH_FALLBACK;
-  let armR = ARM_LENGTH_FALLBACK;
-
-  if (lw && (lw.visibility ?? 0) >= MIN_WRIST_CONF && ls) {
-    const raw = Math.abs(lw.y - ls.y);
-    if (raw >= MIN_ARM_LENGTH && raw <= MAX_ARM_LENGTH) armL = raw;
+  // Robust shoulder→fingertip length = median of samples gathered during the hold.
+  let armLengthNorm = ARM_LENGTH_FALLBACK;
+  if (armSamples.length > 0) {
+    const sorted = [...armSamples].sort((a, b) => a - b);
+    armLengthNorm = sorted[Math.floor(sorted.length / 2)];
   }
-  if (rw && (rw.visibility ?? 0) >= MIN_WRIST_CONF && rs) {
-    const raw = Math.abs(rw.y - rs.y);
-    if (raw >= MIN_ARM_LENGTH && raw <= MAX_ARM_LENGTH) armR = raw;
-  }
-  const armLengthNorm = (armL + armR) / 2;
+  armLengthNorm = Math.max(MIN_ARM_LENGTH, Math.min(MAX_ARM_LENGTH, armLengthNorm));
 
   const standingAnkleYNorm = ((la.y + ra.y) / 2);
 

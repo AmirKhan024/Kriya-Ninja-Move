@@ -31,9 +31,10 @@ const WINDOW_SCHEDULE = {
   3: { spawnInterval: 250, pointsPerTap: 2.0, maxFish: 30 }  // (10000-2500)/30
 };
 
-const FISH_RADIUS  = 36;   // canvas px
-const FISH_SPEED   = 3.5;  // canvas px/frame (decreasing cx = moving left in canvas)
-const TAP_RADIUS   = 50;   // extra touch reach beyond fish radius
+const FISH_RADIUS   = 36;   // canvas px
+const FPS_ASSUMED   = 60;                           // animation frame rate used to convert time → px/frame
+const CROSS_SECONDS = { 1: 2.2, 2: 1.7, 3: 1.3 }; // seconds for a fish to cross the screen, per window
+const TAP_RADIUS    = 50;   // extra touch reach beyond fish radius
 const POSE_LOST_MS = 3000; // ms before warning triggers
 
 // ============================================================
@@ -234,7 +235,8 @@ function spawnFish(now, w, h) {
 
   const cx  = w + FISH_RADIUS;                              // just off canvas-right edge
   const cy  = h * 0.18 + Math.random() * h * 0.64;         // random in middle 64% vertically
-  const spd = FISH_SPEED * (1 + (gameWindow - 1) * 0.35);  // W1=3.5, W2=4.7, W3=5.9
+  // Speed scales with canvas width so the swim feels identical on every device, and faster than before.
+  const spd = (w + FISH_RADIUS) / (CROSS_SECONDS[gameWindow] * FPS_ASSUMED);
 
   activeFish.push({
     id:        nextFishId++,
