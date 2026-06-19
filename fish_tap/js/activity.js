@@ -226,19 +226,11 @@ function getHandPoints(landmarks, w, h) {
 // Fish spawning
 // Fish enter from canvas-right (screen-left) and move canvas-left (screen-right)
 // ============================================================
-function spawnFish(now, w, h) {
-  const sched    = WINDOW_SCHEDULE[gameWindow];
-  const spawned  = gameWindow === 1 ? spawnedW1 : gameWindow === 2 ? spawnedW2 : spawnedW3;
-
-  if (spawned >= sched.maxFish) return;
-  if (!forceSpawnNow && (now - lastSpawnTime < sched.spawnInterval)) return;
-  forceSpawnNow = false;
-  lastSpawnTime = now;
-
-  const cx  = w + FISH_RADIUS;                              // just off canvas-right edge
-  const cy  = h * 0.18 + Math.random() * h * 0.64;         // random in middle 64% vertically
-  // Speed scales with canvas width so the swim feels identical on every device, and faster than before.
-  const spd = (w + FISH_RADIUS) / CROSS_SECONDS[gameWindow];   // pixels PER SECOND (frame-rate independent)
+// Create exactly one fish for the current window and bump that window's spawned counter.
+function _spawnOneFish(w, h) {
+  const cx  = w + FISH_RADIUS;
+  const cy  = h * 0.18 + Math.random() * h * 0.64;
+  const spd = (w + FISH_RADIUS) / CROSS_SECONDS[gameWindow];   // px/second (frame-rate independent)
 
   activeFish.push({
     id:        nextFishId++,
@@ -258,6 +250,27 @@ function spawnFish(now, w, h) {
 
   if (DEBUG_CONFIG.logSpawn) {
     debugLog('SPAWN', `W${gameWindow} fish#${nextFishId - 1} speed=${spd.toFixed(1)}px/s`);
+  }
+}
+
+function spawnFish(now, w, h) {
+  const sched = WINDOW_SCHEDULE[gameWindow];
+  const count = () => (gameWindow === 1 ? spawnedW1 : gameWindow === 2 ? spawnedW2 : spawnedW3);
+
+  // First fish of each window: spawn immediately and anchor the cadence clock to now.
+  if (forceSpawnNow) {
+    forceSpawnNow = false;
+    if (count() >= sched.maxFish) return;
+    lastSpawnTime = now;
+    _spawnOneFish(w, h);
+  }
+
+  // Catch-up: spawn every fish whose scheduled slot has arrived, preserving cadence by advancing
+  // lastSpawnTime ONE interval per spawn (never to `now`). A slow/stalled frame can spawn several at
+  // once to get back on schedule. Always bounded by maxFish — never over-spawns.
+  while (count() < sched.maxFish && (now - lastSpawnTime) >= sched.spawnInterval) {
+    lastSpawnTime += sched.spawnInterval;
+    _spawnOneFish(w, h);
   }
 }
 
@@ -392,6 +405,25 @@ function endGame(elapsed) {
   document.getElementById('pose-lost').classList.add('hidden');
 
   const totalPoints = computeTotalPoints();
+
+  // Reconciliation: any fish still on screen and untapped when time ran out counts as a miss, so that
+  // hits + misses always equals the number of fish shown (spawned). Tapped fish that are still fading
+  // out were already counted as hits and are skipped. With Fix A this loop normally adds 0.
+  for (const fish of activeFish) {
+    if (!fish.tapped) {
+      misses++;
+      if (fish.window === 1) missW1++;
+      else if (fish.window === 2) missW2++;
+      else missW3++;
+    }
+  }
+  activeFish = [];
+
+  // Hard invariant check (debug log only — must never fire after the two fixes).
+  const _shown = spawnedW1 + spawnedW2 + spawnedW3;
+  if (hits + misses !== _shown) {
+    debugWarn('GAME', `Reconciliation mismatch: hits(${hits}) + misses(${misses}) != shown(${_shown})`);
+  }
 
   const rawData = {
     testId:         'NN6',
