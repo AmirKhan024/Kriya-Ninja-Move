@@ -47,11 +47,13 @@ const S = {
   penalL3Points:  0,
   penalL3Count:   0,
   reachEMA:       0,
+  spreadEMA:      0,       // smoothed wrist-spread / shoulder-width ratio
   armed:          false,
   handLhit:       false,
   handRhit:       false,
   headHit:        false,
   redArmed:       true,
+  footLifted:     false,   // true once a foot is clearly lifted; gates red-drop detection
   comBase:        null,
   perLeg:         [{ g:0, r:0, sway:0 }, { g:0, r:0, sway:0 }],
   baseShoulderW:  0,
@@ -88,11 +90,13 @@ export function startActivity(calData) {
   S.penalL3Points = 0;
   S.penalL3Count  = 0;
   S.reachEMA      = 0;
+  S.spreadEMA     = 0;
   S.armed         = false;
   S.handLhit      = false;
   S.handRhit      = false;
   S.headHit       = false;
   S.redArmed      = true;
+  S.footLifted    = false;
   S.comBase       = null;
   S.perLeg        = [{ g:0, r:0, sway:0 }, { g:0, r:0, sway:0 }];
   S.timerRemaining = GAME.DURATION_S;
@@ -187,6 +191,12 @@ function _onFrame(lm, ctx, W, H) {
   const reach      = Math.max(0, Math.min(1, rawReach));
   S.reachEMA       = REACH_ALPHA * reach + (1 - REACH_ALPHA) * S.reachEMA;
 
+  // ── Arm-spread EMA (drives the green-bust gate for the wings-spread stance) ──
+  const SPREAD_ALPHA = 0.35;
+  const wristSpread  = Math.abs((lWr?.x ?? 0.5) - (rWr?.x ?? 0.5));
+  const spreadRatio  = wristSpread / (sc.shoulderW + 0.001);
+  S.spreadEMA        = SPREAD_ALPHA * spreadRatio + (1 - SPREAD_ALPHA) * S.spreadEMA;
+
   // ── Sway ──────────────────────────────────────────────────
   const com = {
     x: sc.hipMid.x * 0.6 + sc.shoulderMid.x * 0.4,
@@ -201,8 +211,9 @@ function _onFrame(lm, ctx, W, H) {
   // ── Posture break (L3) ────────────────────────────────────
   _checkPostureBreak(lm, now);
 
-  // ── Arming ────────────────────────────────────────────────
-  if (S.reachEMA < REACH_REST) {
+  // ── Arming (arms brought back in = ready for next rep) ─────
+  const SPREAD_REST = 1.4;   // wristSpread/shoulderW below this = arms in (rest)
+  if (S.spreadEMA < SPREAD_REST) {
     if (!S.armed) {
       S.armed    = true;
       S.handLhit = false;
@@ -212,7 +223,8 @@ function _onFrame(lm, ctx, W, H) {
   }
 
   // ── Green busts ───────────────────────────────────────────
-  if (S.armed && S.reachEMA > REACH_ARM) {
+  const SPREAD_ARM = 2.2;   // arms spread this wide = engaged; > SPREAD_REST gives hysteresis
+  if (S.armed && S.spreadEMA > SPREAD_ARM) {
     const r   = targets.radius;
     const lWrN = lm[LM.L_WR], rWrN = lm[LM.R_WR];
     const nose = lm[LM.NOSE];
@@ -301,21 +313,26 @@ function _computeTargets(lm, W, H) {
 }
 
 // ── Red bust ──────────────────────────────────────────────────
+// A red penalty (Penal Level 2) is recorded only when a genuinely LIFTED
+// foot returns to the floor. Standing on both feet never triggers it.
+const LIFT_CLEAR_DIFF = 0.12;   // normalized ankle-Y gap that counts as "clearly lifted"
+
 function _checkRedBust(lm, targets, now) {
   const lAnk = lm[LM.L_ANK], rAnk = lm[LM.R_ANK];
-  const ankleDiff = Math.abs((lAnk?.y ?? 0) - (rAnk?.y ?? 0));
+  if (!lAnk || !rAnk) return;
+  const ankleDiff = Math.abs(lAnk.y - rAnk.y);
 
-  // Re-arm when foot is clearly lifted again
-  if (ankleDiff > 0.06) {
-    S.redArmed = true;
+  if (ankleDiff > LIFT_CLEAR_DIFF) {
+    // Foot is clearly lifted — safe. Arm the drop detector.
+    S.footLifted = true;
+    S.redArmed   = true;
+    return;
   }
 
-  if (!S.redArmed) return;
-
-  // Check lifted foot against red floor ball
-  const liftedAnkle = (lAnk.y < rAnk.y) ? lAnk : rAnk;
-  if (_distN(liftedAnkle, targets.redFloor) < targets.radius) {
-    S.redArmed = false;  // deem once
+  // Ankles are ~level (foot is down). Only a foot that WAS lifted counts as a drop.
+  if (S.footLifted && S.redArmed) {
+    S.footLifted = false;
+    S.redArmed   = false;   // deem once per lift→drop cycle
     S.redBusts++;
     S.perLeg[S.currentLeg].r++;
     S.redFlashUntil = now + 600;
@@ -410,6 +427,8 @@ function _startLegSwitch() {
     S.handRhit      = false;
     S.headHit       = false;
     S.redArmed      = true;
+    S.footLifted    = false;
+    S.spreadEMA     = 0;
     S.postureIsBroken  = false;
     S.postureRearmed   = true;
     S.phase         = 'playing';
@@ -455,7 +474,7 @@ function _updateHUD() {
     greenBusts:     S.greenBusts,
     redBusts:       S.redBusts,
     timerRemaining: S.timerRemaining,
-    reachEMA:       S.reachEMA,
+    reachEMA:       Math.max(0, Math.min(1, (S.spreadEMA - 1.4) / (2.2 - 1.4))),
   });
 }
 
