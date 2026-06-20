@@ -1,6 +1,5 @@
 // mediapipe.js — MediaPipe PoseLandmarker for FA7 High Front Kick
 // Policy: Canvas CSS transform scaleX(-1); landmark.x * w = canvas coords (no JS flip).
-// Pointer-mode fallback: when getUserMedia fails, mouse/touch drives fake landmarks.
 
 let poseLandmarker    = null;
 let video             = null;
@@ -18,11 +17,6 @@ let frameCount        = 0;
 let lastFpsLogTime    = 0;
 
 export let cameraFacing  = 'unknown';
-export let pointerMode   = false;
-
-// Pointer-mode state
-let _ptrY    = 0.8;    // normalized 0=top, 1=bottom; foot height
-let _ptrLean = false;  // mouse held = lean active
 
 export async function initMediaPipe() {
   console.log('[HighKick][INIT] MediaPipe loading...');
@@ -45,12 +39,8 @@ export async function initMediaPipe() {
       });
       cameraFacing = 'unknown';
     } catch (e2) {
-      console.warn('[HighKick][CAMERA] Camera denied — activating pointer mode');
-      pointerMode = true;
-      _initPointerMode();
-      canvas.width  = 960;
-      canvas.height = 540;
-      return; // no MediaPipe needed
+      console.error('[HighKick][ERROR] Camera denied:', e2);
+      throw e2;
     }
   }
 
@@ -120,16 +110,6 @@ function detectFrame() {
   if (!detecting) return;
   animFrameId = requestAnimationFrame(detectFrame);
 
-  if (pointerMode) {
-    frameCount++;
-    if (frameCount % 2 !== 0) return; // ~30fps in pointer mode
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (frameCallback) {
-      frameCallback(_buildFakeLandmarks(), ctx, canvas.width, canvas.height);
-    }
-    return;
-  }
-
   frameCount++;
   if (frameCount % adaptiveSkip !== 0) return;
 
@@ -172,76 +152,6 @@ function detectFrame() {
   lastDetectionTime = now;
 }
 
-// Build 33-landmark fake pose for pointer mode
-function _buildFakeLandmarks() {
-  const lx  = _ptrLean ? 0.18 : 0;   // shoulder lean offset when held
-  const noseX = 0.5 + lx;
-  // Right ankle = kicking leg, Y controlled by pointer
-  const kickY   = Math.max(0.08, Math.min(0.90, _ptrY));
-  const kickKnY = Math.max(0.20, (kickY + 0.55) / 2);  // knee interpolates
-
-  const lm = Array(33).fill(null).map((_, i) => ({ x: 0.5, y: 0.5, z: 0, visibility: 0 }));
-  const v = 1;
-
-  // Head
-  lm[0]  = { x: noseX, y: 0.10, z: 0, visibility: v };    // NOSE
-  // Shoulders
-  lm[11] = { x: 0.44 + lx, y: 0.28, z: 0, visibility: v }; // L_SH
-  lm[12] = { x: 0.56 + lx, y: 0.28, z: 0, visibility: v }; // R_SH
-  // Elbows
-  lm[13] = { x: 0.35, y: 0.43, z: 0, visibility: 0.6 };   // L_EL
-  lm[14] = { x: 0.65, y: 0.43, z: 0, visibility: 0.6 };   // R_EL
-  // Wrists
-  lm[15] = { x: 0.33, y: 0.55, z: 0, visibility: 0.6 };   // L_WR
-  lm[16] = { x: 0.67, y: 0.55, z: 0, visibility: 0.6 };   // R_WR
-  // Hips
-  lm[23] = { x: 0.46, y: 0.55, z: 0, visibility: v };     // L_HIP
-  lm[24] = { x: 0.54, y: 0.55, z: 0, visibility: v };     // R_HIP
-  // Knees
-  lm[25] = { x: 0.46, y: 0.73, z: 0, visibility: 0.9 };   // L_KN (standing)
-  lm[26] = { x: 0.54, y: kickKnY, z: 0, visibility: 0.9 }; // R_KN (kicking)
-  // Ankles
-  lm[27] = { x: 0.46, y: 0.91, z: 0, visibility: v };     // L_ANK (standing)
-  lm[28] = { x: 0.54, y: kickY,  z: 0, visibility: v };   // R_ANK (kicking)
-  // Feet
-  lm[31] = { x: 0.45, y: 0.93, z: 0, visibility: 0.9 };   // L_FOOT
-  lm[32] = { x: 0.55, y: Math.min(0.93, kickY + 0.02), z: 0, visibility: 0.9 }; // R_FOOT
-
-  return lm;
-}
-
-function _initPointerMode() {
-  // Show a "pointer mode" notice over the video element
-  const notice = document.createElement('div');
-  notice.style.cssText = `
-    position:absolute;top:8px;left:50%;transform:translateX(-50%);
-    background:rgba(0,229,204,0.15);border:1px solid #00E5CC;
-    color:#00E5CC;font-size:13px;padding:6px 16px;border-radius:8px;
-    z-index:20;pointer-events:none;font-family:'Space Grotesk',sans-serif;
-  `;
-  notice.textContent = 'Pointer mode — move mouse up/down to kick; hold to lean';
-
-  // Attach to body after DOM ready
-  document.addEventListener('DOMContentLoaded', () => {
-    const wrapper = document.querySelector('.video-wrapper');
-    if (wrapper) wrapper.appendChild(notice);
-  });
-
-  document.addEventListener('mousemove', e => {
-    const rect = canvas.getBoundingClientRect();
-    _ptrY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-  });
-  document.addEventListener('mousedown',  () => { _ptrLean = true; });
-  document.addEventListener('mouseup',    () => { _ptrLean = false; });
-  document.addEventListener('touchmove',  e => {
-    e.preventDefault();
-    const rect = canvas.getBoundingClientRect();
-    const t = e.touches[0];
-    _ptrY = Math.max(0, Math.min(1, (t.clientY - rect.top) / rect.height));
-  }, { passive: false });
-  document.addEventListener('touchstart', () => { _ptrLean = true; });
-  document.addEventListener('touchend',   () => { _ptrLean = false; });
-}
 
 export function getLastLandmarks() { return lastLandmarks; }
 export function getCanvasCtx() {
