@@ -288,15 +288,25 @@ function _handlePlay(landmarks, ctx, w, h, now) {
       const kickNorm = clamp((standAnkle.y - kickAnkle.y) / legLen, 0, 1.3);
       S.kickEMA = ema(kickNorm, S.kickEMA, EMA_ALPHA);
 
-      // --- Orb busting ---
+      // --- Orb busting (height-threshold: bust every orb the foot has risen to/above,
+      //     while the foot is roughly in front of the body. Robust to side-offset kicks,
+      //     fast motion, and frame skips — and measures true hip-flexion ROM.) ---
       if (S.kickEMA > GAME.FOOT_DOWN_NORM) {
         S.repInProgress = true;
 
+        // Reach point = the higher (smaller-Y) of foot/ankle; foot can be low-visibility mid-kick.
+        const footOk  = kickFoot && (kickFoot.visibility ?? 0) >= 0.2;
+        const reachPt = (footOk && kickFoot.y < kickAnkle.y) ? kickFoot : kickAnkle;
+        const reachY  = reachPt.y;                 // smaller = higher on screen
+        const reachX  = reachPt.x;
+        const X_WINDOW = rNorm * 2.8;              // generous: a roughly-centred front kick counts
+        const Y_TOL    = rNorm * 0.5;              // small tolerance so the foot needn't pass orb centre
+
         for (const orb of T.orbs) {
           if (S.repBusted[orb.tier]) continue;
-          const hitFoot   = kickFoot   && dist({ x: kickFoot.x,   y: kickFoot.y   }, orb) < rNorm * 1.15;
-          const hitAnkle  = kickAnkle  && dist({ x: kickAnkle.x,  y: kickAnkle.y  }, orb) < rNorm * 1.15;
-          if (hitFoot || hitAnkle) {
+          const reachedHeight = reachY <= orb.y + Y_TOL;            // foot rose to/above this orb
+          const inFront       = Math.abs(reachX - orb.x) < X_WINDOW; // foot roughly in front of body
+          if (reachedHeight && inFront) {
             S.repBusted[orb.tier] = true;
             S.repPeak = Math.max(S.repPeak, orb.tier);
             _registerGreen(orb.tier, orb.x * w, orb.y * h, now);
