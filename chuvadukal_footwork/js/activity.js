@@ -39,7 +39,7 @@ const GAME = {
   STEP_REACH_X_K:   1.8,
   STEP_REACH_Y_K:   0.5,
   PERSP_K:          0.5,
-  STEP_HIT_K:       1.1,
+  STEP_HIT_K:       1.35,
   PRIMARY_SLOT_PROB: 0.75,
   RED_TRAP_PROB:    0.25,
   RED_TRAP_MS:      1200,
@@ -331,8 +331,8 @@ function _handlePlaying(lm, ctx, w, h, now) {
   // ---- Resolve active GREEN ----
   if (S.greenTarget && !S.greenTarget.resolved) {
     const t  = S.greenTarget;
-    const tx = homeX + t.slotMX * S.base.stepReachX;
-    const ty = homeY + t.slotMY * S.base.stepReachY;
+    const tx = t.spawnTX;    // use frozen spawn position — target stays where it appeared
+    const ty = t.spawnTY;
 
     if (now - t.spawnT >= t.lifespan) {
       // Miss
@@ -366,8 +366,8 @@ function _handlePlaying(lm, ctx, w, h, now) {
   // ---- Resolve active RED trap ----
   if (S.redTarget && !S.redTarget.resolved) {
     const rt  = S.redTarget;
-    const rtx = homeX + rt.slotMX * S.base.stepReachX;
-    const rty = homeY + rt.slotMY * S.base.stepReachY;
+    const rtx = rt.spawnTX;    // frozen
+    const rty = rt.spawnTY;
 
     if (now - rt.spawnT >= rt.lifespan) {
       rt.resolved = true; // expired harmlessly
@@ -394,16 +394,16 @@ function _handlePlaying(lm, ctx, w, h, now) {
   // Active green target
   if (S.greenTarget) {
     const t  = S.greenTarget;
-    const tx = homeX + t.slotMX * S.base.stepReachX;
-    const ty = homeY + t.slotMY * S.base.stepReachY;
+    const tx = t.spawnTX;    // frozen — visual position matches hit-test position
+    const ty = t.spawnTY;
     drawGreenTarget(ctx, tx * w, ty * h, S.radiusNorm * w, t.spawnT, now, t.lifespan);
   }
 
   // Active red trap
   if (S.redTarget) {
     const rt  = S.redTarget;
-    const rtx = homeX + rt.slotMX * S.base.stepReachX;
-    const rty = homeY + rt.slotMY * S.base.stepReachY;
+    const rtx = rt.spawnTX;    // frozen
+    const rty = rt.spawnTY;
     drawRedTrap(ctx, rtx * w, rty * h, S.radiusNorm * w, rt.spawnT, now);
   }
 
@@ -434,14 +434,18 @@ function _spawnGreen(lm, now, homeX, homeY) {
   const slot  = _pickSlot(lm, homeX, homeY);
   if (!slot) return;
 
+  const spawnTX = homeX + slot.mX * S.base.stepReachX;   // absolute spawn position — frozen
+  const spawnTY = homeY + slot.mY * S.base.stepReachY;
   const feetOutsideAtSpawn = {
-    L: !_footInside('L', homeX + slot.mX * S.base.stepReachX, homeY + slot.mY * S.base.stepReachY, lm),
-    R: !_footInside('R', homeX + slot.mX * S.base.stepReachX, homeY + slot.mY * S.base.stepReachY, lm),
+    L: !_footInside('L', spawnTX, spawnTY, lm),
+    R: !_footInside('R', spawnTX, spawnTY, lm),
   };
 
   S.greenTarget = {
     slotMX: slot.mX,
     slotMY: slot.mY,
+    spawnTX,
+    spawnTY,
     spawnT: now,
     lifespan: tier.lifespan,
     feetOutsideAtSpawn,
@@ -460,14 +464,18 @@ function _spawnRed(lm, now, homeX, homeY) {
   const slot = _pickSlot(lm, homeX, homeY);
   if (!slot) return;
 
+  const spawnTX = homeX + slot.mX * S.base.stepReachX;   // absolute spawn position — frozen
+  const spawnTY = homeY + slot.mY * S.base.stepReachY;
   const feetOutsideAtSpawn = {
-    L: !_footInside('L', homeX + slot.mX * S.base.stepReachX, homeY + slot.mY * S.base.stepReachY, lm),
-    R: !_footInside('R', homeX + slot.mX * S.base.stepReachX, homeY + slot.mY * S.base.stepReachY, lm),
+    L: !_footInside('L', spawnTX, spawnTY, lm),
+    R: !_footInside('R', spawnTX, spawnTY, lm),
   };
 
   S.redTarget = {
     slotMX: slot.mX,
     slotMY: slot.mY,
+    spawnTX,
+    spawnTY,
     spawnT: now,
     lifespan: GAME.RED_TRAP_MS,
     feetOutsideAtSpawn,
