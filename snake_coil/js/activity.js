@@ -10,7 +10,7 @@
 // z is NEVER mirrored — rotation math uses raw poseLandmarks z.
 // SIGN=1 constant at source; flip to -1 if device z-convention is inverted.
 
-import { debugLog, debugWarn } from './debug.js';
+import { debugLog } from './debug.js';
 import { startDetectionLoop, stopDetectionLoop } from './mediapipe.js';
 import { calibrationData } from './calibration.js';
 import {
