@@ -1,0 +1,82 @@
+// scoring.js — KS6 Snake Coil scoring pipeline (PURE — no DOM)
+// Framework: Excel age-norm 6×5 matrix, 70/30 green/red weighting, 12-rotation ceiling
+// Cloned from high_kick/js/scoring.js; only bandGreenBusts thresholds changed for 12-ceiling.
+
+const BAND_PCT = [0.61, 0.71, 0.81, 0.91, 1.00];
+
+// X axis: clean thoracic rotations (ceiling 12 — 6 left + 6 right)
+export function bandGreenBusts(g) {
+  if (g >= 11) return 4;
+  if (g >= 9)  return 3;
+  if (g >= 6)  return 2;
+  if (g >= 3)  return 1;
+  return 0;
+}
+
+// Y axis: compensation events (fewer = better — inverted)
+export function bandRedBusts(r) {
+  if (r <= 0) return 4;
+  if (r <= 1) return 3;
+  if (r <= 2) return 2;
+  if (r <= 4) return 1;
+  return 0;
+}
+
+// Pre-conditioned score: green primary 70%, red 30%
+export function preConditioned(g, r) {
+  const xb = bandGreenBusts(g);
+  const yb = bandRedBusts(r);
+  return { xb, yb, value: 0.70 * BAND_PCT[xb] + 0.30 * BAND_PCT[yb] };
+}
+
+// Excel age-norm matrix — 6 rows (pre-cond % band) × 5 cols (age cohort)
+// Rows: 95-100, 90-94.99, 80-89.99, 70-79.99, 60-69.99, <60
+// Cols: 18-39, 40-49, 50-59, 60-69, 70+
+export const AGE_NORM_MATRIX = [
+  [1.05, 1.10, 1.15, 1.20, 1.25],
+  [1.00, 1.05, 1.10, 1.15, 1.20],
+  [0.95, 1.00, 1.05, 1.10, 1.15],
+  [0.85, 0.95, 1.00, 1.05, 1.10],
+  [0.75, 0.85, 0.95, 1.00, 1.05],
+  [0.65, 0.75, 0.85, 0.95, 1.00],
+];
+
+export const AGE_COHORTS = ['18–39', '40–49', '50–59', '60–69', '70+'];
+
+export function preCondRowIdx(pct) {
+  if (pct >= 95) return 0;
+  if (pct >= 90) return 1;
+  if (pct >= 80) return 2;
+  if (pct >= 70) return 3;
+  if (pct >= 60) return 4;
+  return 5;
+}
+
+export function ageCohortIdx(age) {
+  if (age <= 39) return 0;
+  if (age <= 49) return 1;
+  if (age <= 59) return 2;
+  if (age <= 69) return 3;
+  return 4;
+}
+
+// Full pipeline: green busts + compensation events + age → musculage + display score
+// penalPoints = 0 (compensations priced into red band — no double-count)
+export function computeCDE(greenBusts, redBusts, age, penalPoints) {
+  const pre        = preConditioned(greenBusts, redBusts);
+  const preCondPct = pre.value * 100;
+  const cohort     = ageCohortIdx(age);
+  const rowIdx     = preCondRowIdx(preCondPct);
+  const factor     = AGE_NORM_MATRIX[rowIdx][cohort];
+  const conditionedPct = preCondPct * factor;
+  const effectivePct   = conditionedPct - (penalPoints || 0);
+  const displayScore   = Math.min(100, Math.max(0, effectivePct));
+  const condFraction   = Math.max(0.01, effectivePct / 100);
+  const musculage      = Math.round(age / condFraction);
+  return {
+    xb: pre.xb, yb: pre.yb,
+    preCondPct, cohort, factor,
+    conditionedPct, penalPoints: (penalPoints || 0),
+    effectivePct, displayScore, musculage
+  };
+}
