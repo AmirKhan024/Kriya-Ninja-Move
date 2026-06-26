@@ -48,8 +48,17 @@ export const GAME_COMPONENTS: Record<string, GameComponents> = {
       { ssr: false },
     ) as ComponentType<ReportViewProps>,
   },
+  'fish-tap': {
+    GameLayer: dynamic(
+      () => import('./fish-tap/game-layer').then(m => ({ default: m.GameLayer })),
+      { ssr: false },
+    ) as ComponentType<GameLayerProps>,
+    ReportView: dynamic(
+      () => import('./fish-tap/report-view').then(m => ({ default: m.ReportView })),
+      { ssr: false },
+    ) as ComponentType<ReportViewProps>,
+  },
   // Phase B entries are added below as each game is ported:
-  // 'fish-tap': { GameLayer: ..., ReportView: ... },
   // 'high-kick': { GameLayer: ..., ReportView: ... },
   // 'flamingo-shoulder-sunrise': { GameLayer: ..., ReportView: ... },
   // 'horse-stance-sidebend': { GameLayer: ..., ReportView: ... },

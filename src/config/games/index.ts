@@ -6,6 +6,7 @@
 
 import { catStanceConfig } from './cat-stance.config';
 import { peacockStanceConfig } from './peacock-stance.config';
+import { fishTapConfig } from './fish-tap.config';
 import type { GameConfig } from './types';
 
 export type { GameConfig };
@@ -15,8 +16,8 @@ export * from './types';
 export const ALL_GAME_CONFIGS: GameConfig[] = [
   catStanceConfig,
   peacockStanceConfig,
+  fishTapConfig,
   // Phase B games are added below as each is ported:
-  // fishTapConfig,
   // flamingoShoulderSunriseConfig,
   // highKickConfig,
   // horseStanceSidebendConfig,
