@@ -1,0 +1,519 @@
+// activity.ts — FA8 Horse Stance Side Bend game engine
+//
+// Phase machine (internal): playing(6 reps) → complete
+// Clinical channels:
+//   greenBusts (X-axis, ceiling 12): clean lateral-flexion tiers
+//   redBusts   (Y-axis):             compensation events (fold/stance-rise)
+//
+// Policy: CSS scaleX(-1) on canvas; draw landmarks with raw lm.x * w. No JS flip.
+// leanDeg sign: positive = user leans right (raw space). Validate with SIGN constant.
+// Direct port of activity.js — DOM coupling replaced with callbacks.
+
+import type { NormalizedLandmark, CalibrationData, RawGameData, HUDState, FrameCallback, PopEffect, TargetData } from './types';
+import {
+  drawSkeleton, drawTargetDisc, drawTiltIndicator,
+  drawFoldLight, drawStanceLight, drawRepPips,
+  drawBallPop, drawScoreLabel,
+} from './ui';
+import {
+  sfxGreen, sfxRed, sfxGo, sfxMiss,
+  playCompleteChime, speak, cancelAllSpeech,
+} from './audio';
+
+// ============================================================
+// Constants (from build guide §14 — use verbatim)
+// ============================================================
+const LM = {
+  NOSE:  0, L_SH: 11, R_SH: 12, L_EL: 13, R_EL: 14, L_WR: 15, R_WR: 16,
+  L_HIP: 23, R_HIP: 24, L_KN: 25, R_KN: 26, L_ANK: 27, R_ANK: 28,
+};
+
+const GAME = {
+  REPS:               6,
+  TIERS_PER_BEND:     2,
+  DURATION_S:         90,
+  BALL_RADIUS_K:      0.55,
+  SIDE_OUT_K:         1.3,
+  HIT_K:              1.15,
+  LEAN_THRESHOLD_DEG: 14,
+  FOLD_RATIO:         0.80,
+  STANCE_RISE_TOL:    0.05,
+  REP_WINDOW_MS:      4000,
+  FAULT_CLEAR_FRAMES: 8,
+  PTS_T1:             4,
+  PTS_T2:             6,
+  PTS_RED:           -5,
+  EMA_LEAN:           0.4,
+  EMA_CALIB:          0.1,
+};
+
+const MAX_GREEN  = 12;
+const SIDE_ORDER = ['R', 'L', 'R', 'L', 'R', 'L'];
+const SIGN       = 1;  // flip to -1 if lean sign inverted on device
+
+const POSE_LOST_MS = 3000;
+const POP_DURATION = 600;
+
+// ============================================================
+// Helpers
+// ============================================================
+const dist  = (a: { x: number; y: number }, b: { x: number; y: number }): number =>
+  Math.hypot(a.x - b.x, a.y - b.y);
+const ema   = (val: number, prev: number | null, alpha: number): number =>
+  prev === null ? val : alpha * val + (1 - alpha) * prev;
+const midpt = (a: NormalizedLandmark, b: NormalizedLandmark): { x: number; y: number } =>
+  ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+// ============================================================
+// Public interfaces
+// ============================================================
+export interface ActivityCallbacks {
+  startDetectionLoop: (cb: FrameCallback) => void;
+  stopDetectionLoop:  () => void;
+  onHUDUpdate:        (state: HUDState) => void;
+  onPoseLost:         (lost: boolean) => void;
+  onComplete:         (rawData: RawGameData) => void;
+}
+
+export interface ActivityEngine {
+  start: (calData: CalibrationData) => void;
+  stop:  () => void;
+}
+
+// ============================================================
+// Factory
+// ============================================================
+export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngine {
+  // Clinical
+  let running           = false;
+  let greenBusts        = 0;
+  let redBusts          = 0;
+  let misses            = 0;
+  let leftBends         = 0;
+  let rightBends        = 0;
+  let peakLeanL         = 0;
+  let peakLeanR         = 0;
+  let foldFaults        = 0;
+  let stanceRiseFaults  = 0;
+  let hudScore          = 0;
+
+  // Rep state
+  let repIndex          = 0;
+  let repResolved       = false;
+  let spawnT            = 0;
+  let tierDone          = { T1: false, T2: false };
+  let compArmed         = true;
+  let faultClearCount   = 0;
+  let waitingForReturn  = false;
+  let spawnOut          = { lT1: true, rT1: true, lT2: true, rT2: true };
+
+  // Signals
+  let leanEMA: number | null = null;
+
+  // Baseline (locked at calibration)
+  const base = {
+    shoulderW: 0.10,
+    torso:     0.20,
+    lowHipY:   0.70,
+  };
+
+  // Timer
+  let tStart = 0;
+
+  // Pose lost
+  let isPoseLost  = false;
+  let lastPoseTime = 0;
+
+  // Pop effects
+  let popEffects: PopEffect[] = [];
+
+  // Cache for render when landmarks are null
+  let lastT: TargetData | null = null;
+
+  // ============================================================
+  // Per-frame callback
+  // ============================================================
+  function _onFrame(
+    landmarks: NormalizedLandmark[] | null,
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+  ): void {
+    if (!running) return;
+
+    const now = performance.now();
+
+    // Pose-lost tracking
+    if (landmarks) {
+      lastPoseTime = now;
+      if (isPoseLost) {
+        isPoseLost = false;
+        callbacks.onPoseLost(false);
+      }
+    } else {
+      if (!isPoseLost && (now - lastPoseTime) >= POSE_LOST_MS) {
+        isPoseLost = true;
+        callbacks.onPoseLost(true);
+      }
+    }
+
+    // Timer check
+    const remain = Math.max(0, GAME.DURATION_S - (now - tStart) / 1000);
+    if (remain <= 0 && running) {
+      _endGame();
+      return;
+    }
+
+    // Game logic (only when pose visible)
+    let T: TargetData | null = null;
+    if (landmarks && !isPoseLost) {
+      T = _computeTargets(landmarks);
+      if (T) {
+        lastT = T;
+        _processFrame(landmarks, T, now, w, h);
+      }
+    }
+
+    // Render
+    ctx.clearRect(0, 0, w, h);
+    if (landmarks) drawSkeleton(landmarks, ctx, w, h);
+
+    const renderT = T || lastT;
+    if (renderT) {
+      drawTargetDisc(ctx, renderT.T1.x * w, renderT.T1.y * h, renderT.radius * w, tierDone.T1, 'T1');
+      drawTargetDisc(ctx, renderT.T2.x * w, renderT.T2.y * h, renderT.radius * w, tierDone.T2, 'T2');
+    }
+
+    // Live lean for indicator
+    const leanDeg = (leanEMA ?? 0) * 180 / Math.PI;
+    drawTiltIndicator(ctx, w, h, leanDeg, GAME.LEAN_THRESHOLD_DEG);
+
+    if (renderT) {
+      drawFoldLight(ctx, w, h, renderT.forwardFold);
+      drawStanceLight(ctx, w, h, !renderT.inHorseStance);
+    }
+
+    drawRepPips(ctx, w, h, repIndex, tierDone, SIDE_ORDER);
+    _renderPops(ctx, now);
+    _updateHUD(remain);
+  }
+
+  // ============================================================
+  // Compute live targets and signals from landmarks
+  // ============================================================
+  function _computeTargets(lm: NormalizedLandmark[]): TargetData | null {
+    const ls = lm[LM.L_SH], rs = lm[LM.R_SH];
+    const lh = lm[LM.L_HIP], rh = lm[LM.R_HIP];
+    const lk = lm[LM.L_KN],  rk = lm[LM.R_KN];
+    const la = lm[LM.L_ANK], ra = lm[LM.R_ANK];
+
+    if (!ls || !rs || !lh || !rh || !lk || !rk || !la || !ra) return null;
+    if ((ls.visibility ?? 0) < 0.2 || (rs.visibility ?? 0) < 0.2) return null;
+
+    const shoulderMid = midpt(ls, rs);
+    const hipMid      = midpt(lh, rh);
+    const kneeMid     = midpt(lk, rk);
+
+    // Lean angle (signed: positive = user's right in raw space)
+    const leanAngle = Math.atan2(shoulderMid.x - hipMid.x, hipMid.y - shoulderMid.y) * SIGN;
+    leanEMA = ema(leanAngle, leanEMA, GAME.EMA_LEAN);
+
+    // Forward-fold gate: torso foreshortens when pitching toward camera
+    const liveTorso   = dist(shoulderMid, hipMid);
+    const forwardFold = liveTorso < base.torso * GAME.FOLD_RATIO;
+
+    // Stance-low gate: hips still below baseline
+    const inHorseStance = hipMid.y > base.lowHipY - GAME.STANCE_RISE_TOL;
+
+    const side     = SIDE_ORDER[repIndex];
+    const sideSign = side === 'R' ? +1 : -1;
+
+    const radius   = base.shoulderW * GAME.BALL_RADIUS_K;
+    const outX     = base.shoulderW * GAME.SIDE_OUT_K;
+    const hipY     = hipMid.y;
+    const kneeY    = kneeMid.y;
+    const ankleY   = Math.max(la.y, ra.y);
+
+    const T1 = { x: hipMid.x + sideSign * outX,       y: (hipY + kneeY) / 2 };
+    const T2 = { x: hipMid.x + sideSign * outX * 1.1, y: (kneeY + ankleY) / 2 };
+
+    return { T1, T2, radius, forwardFold, inHorseStance, shoulderMid, hipMid, side, sideSign };
+  }
+
+  // ============================================================
+  // Per-frame game logic
+  // ============================================================
+  function _processFrame(
+    lm: NormalizedLandmark[],
+    T: TargetData,
+    now: number,
+    w: number,
+    h: number,
+  ): void {
+    const leanDeg = (leanEMA ?? 0) * 180 / Math.PI;
+
+    // ── Return-to-centre gate ──
+    if (waitingForReturn) {
+      if (Math.abs(leanDeg) < GAME.LEAN_THRESHOLD_DEG * 0.4) {
+        waitingForReturn = false;
+        _spawnRep(lm, T, now);
+      }
+      return; // don't process targets while waiting
+    }
+
+    const lWrist = lm[LM.L_WR];
+    const rWrist = lm[LM.R_WR];
+    if (!lWrist || !rWrist) return;
+
+    // ── Compensation check (while target active) ──
+    if (compArmed) {
+      if (T.forwardFold) {
+        redBusts++;
+        foldFaults++;
+        hudScore = Math.max(0, hudScore + GAME.PTS_RED);
+        compArmed = false;
+        faultClearCount = 0;
+        popEffects.push({ x: T.T1.x * w, y: T.T1.y * h, startTime: now, color: '#FF4D6A', label: 'FOLD' });
+        sfxRed();
+        speak('Bend sideways, not forward!');
+      } else if (!T.inHorseStance) {
+        redBusts++;
+        stanceRiseFaults++;
+        hudScore = Math.max(0, hudScore + GAME.PTS_RED);
+        compArmed = false;
+        faultClearCount = 0;
+        popEffects.push({ x: T.hipMid.x * w, y: T.hipMid.y * h, startTime: now, color: '#FF4D6A', label: 'RISE' });
+        sfxRed();
+        speak('Stay low — keep your stance!');
+      }
+    } else {
+      // Re-arm after clean frames
+      if (!T.forwardFold && T.inHorseStance) {
+        faultClearCount++;
+        if (faultClearCount >= GAME.FAULT_CLEAR_FRAMES) {
+          compArmed = true;
+          faultClearCount = 0;
+        }
+      } else {
+        faultClearCount = 0;
+      }
+    }
+
+    // ── Green tier reach ──
+    const validBend = Math.abs(leanDeg) > GAME.LEAN_THRESHOLD_DEG
+                      && Math.sign(leanEMA ?? 0) === (T.side === 'R' ? 1 : -1)
+                      && !T.forwardFold
+                      && T.inHorseStance;
+
+    const tiers = [
+      { key: 'T1' as const, pos: T.T1, pts: GAME.PTS_T1, outL: spawnOut.lT1, outR: spawnOut.rT1 },
+      { key: 'T2' as const, pos: T.T2, pts: GAME.PTS_T2, outL: spawnOut.lT2, outR: spawnOut.rT2 },
+    ];
+
+    for (const tier of tiers) {
+      if (tier.key === 'T2' && !tierDone.T1) continue; // tier order enforced
+      if (tierDone[tier.key]) continue;
+
+      const r       = T.radius * GAME.HIT_K;
+      const lReach  = dist(lWrist, tier.pos) < r && tier.outL;
+      const rReach  = dist(rWrist, tier.pos) < r && tier.outR;
+      const handReached = lReach || rReach;
+
+      if (handReached && validBend) {
+        tierDone[tier.key] = true;
+        greenBusts++;
+        hudScore += tier.pts;
+
+        if (T.side === 'L') {
+          leftBends++;
+          peakLeanL = Math.max(peakLeanL, Math.abs(leanDeg));
+        } else {
+          rightBends++;
+          peakLeanR = Math.max(peakLeanR, Math.abs(leanDeg));
+        }
+
+        const px = tier.pos.x * w;
+        const py = tier.pos.y * h;
+        popEffects.push({ x: px, y: py, startTime: now, color: '#22C55E', label: '+' + tier.pts });
+        sfxGreen(tier.key);
+
+        if (tier.key === 'T2') {
+          _advanceRep(now);
+          return;
+        }
+      }
+    }
+
+    // ── Window expiry ──
+    if (now - spawnT > GAME.REP_WINDOW_MS && !repResolved) {
+      const bustedCount = (tierDone.T1 ? 1 : 0) + (tierDone.T2 ? 1 : 0);
+      const missesAdded = GAME.TIERS_PER_BEND - bustedCount;
+      misses += missesAdded;
+      if (missesAdded > 0) sfxMiss();
+      _advanceRep(now);
+    }
+  }
+
+  // ============================================================
+  // advanceRep
+  // ============================================================
+  function _advanceRep(now: number): void {
+    void now;
+    repResolved = true;
+    repIndex++;
+
+    if (repIndex >= GAME.REPS) {
+      _endGame();
+      return;
+    }
+
+    // Require return-to-centre before next rep
+    waitingForReturn = true;
+  }
+
+  // Spawn the current rep's targets
+  function _spawnRep(lm: NormalizedLandmark[], T: TargetData, now: number): void {
+    repResolved     = false;
+    tierDone        = { T1: false, T2: false };
+    compArmed       = true;
+    faultClearCount = 0;
+    spawnT          = now;
+
+    // Record whether each wrist was outside the targets at spawn
+    const lWrist = lm[LM.L_WR];
+    const rWrist = lm[LM.R_WR];
+    const r = T.radius * GAME.HIT_K;
+    spawnOut.lT1 = !lWrist || dist(lWrist, T.T1) > r;
+    spawnOut.rT1 = !rWrist || dist(rWrist, T.T1) > r;
+    spawnOut.lT2 = !lWrist || dist(lWrist, T.T2) > r;
+    spawnOut.rT2 = !rWrist || dist(rWrist, T.T2) > r;
+
+    const side = SIDE_ORDER[repIndex];
+    sfxGo();
+    speak('Bend to the ' + (side === 'R' ? 'right' : 'left') + '!');
+  }
+
+  // ============================================================
+  // Pop effects
+  // ============================================================
+  function _renderPops(ctx: CanvasRenderingContext2D, now: number): void {
+    const alive: PopEffect[] = [];
+    for (const pop of popEffects) {
+      const age  = now - pop.startTime;
+      if (age >= POP_DURATION) continue;
+      const prog = age / POP_DURATION;
+      drawBallPop(ctx, pop.x, pop.y, prog, pop.color);
+      drawScoreLabel(ctx, pop.x, pop.y, prog, pop.label, pop.color);
+      alive.push(pop);
+    }
+    popEffects = alive;
+  }
+
+  // ============================================================
+  // HUD
+  // ============================================================
+  function _updateHUD(remain: number): void {
+    const sideLabel = repIndex < GAME.REPS
+      ? (SIDE_ORDER[repIndex] === 'R' ? 'Lean R →' : '← Lean L')
+      : 'Done!';
+
+    callbacks.onHUDUpdate({
+      hudScore,
+      repIndex,
+      totalReps:  GAME.REPS,
+      redBusts,
+      greenBusts,
+      remaining:  remain,
+      side:       sideLabel,
+    });
+  }
+
+  // ============================================================
+  // leanAsymmetry helper
+  // ============================================================
+  function _computeAsymmetry(): number {
+    const l = peakLeanL;
+    const r = peakLeanR;
+    const maxLean = Math.max(l, r);
+    if (maxLean === 0) return 0;
+    return Math.abs(l - r) / maxLean;
+  }
+
+  // ============================================================
+  // End game
+  // ============================================================
+  function _endGame(): void {
+    if (!running) return;
+    running = false;
+    callbacks.stopDetectionLoop();
+    cancelAllSpeech();
+    playCompleteChime();
+
+    const elapsed = (performance.now() - tStart) / 1000;
+    const rawData: RawGameData = {
+      testId:           'FA8',
+      greenBusts,
+      redBusts,
+      misses,
+      leftBends,
+      rightBends,
+      peakLeanL:        Math.round(peakLeanL * 10) / 10,
+      peakLeanR:        Math.round(peakLeanR * 10) / 10,
+      leanAsymmetry:    _computeAsymmetry(),
+      foldFaults,
+      stanceRiseFaults,
+      elapsed,
+    };
+
+    speak('Well done! Your side-bend results are ready.');
+    callbacks.onComplete(rawData);
+  }
+
+  // suppress unused import (MAX_GREEN kept for parity with source)
+  void MAX_GREEN;
+
+  return {
+    start(calData: CalibrationData): void {
+      base.shoulderW = calData.baseShoulderW || 0.10;
+      base.torso     = calData.baseTorso     || 0.20;
+      base.lowHipY   = calData.baseLowHipY   || 0.70;
+
+      running           = true;
+      tStart            = performance.now();
+
+      greenBusts        = 0;
+      redBusts          = 0;
+      misses            = 0;
+      leftBends         = 0;
+      rightBends        = 0;
+      peakLeanL         = 0;
+      peakLeanR         = 0;
+      foldFaults        = 0;
+      stanceRiseFaults  = 0;
+      hudScore          = 0;
+
+      repIndex          = 0;
+      repResolved       = false;
+      tierDone          = { T1: false, T2: false };
+      compArmed         = true;
+      faultClearCount   = 0;
+      waitingForReturn  = false;
+      spawnT            = performance.now();
+      spawnOut          = { lT1: true, rT1: true, lT2: true, rT2: true };
+
+      leanEMA           = null;
+      isPoseLost        = false;
+      lastPoseTime      = performance.now();
+      popEffects        = [];
+      lastT             = null;
+
+      speak('Go! Lean to the ' + SIDE_ORDER[0] + ' side to reach the targets. Stay low!', 'high');
+      callbacks.startDetectionLoop(_onFrame);
+    },
+
+    stop(): void {
+      running = false;
+      callbacks.stopDetectionLoop();
+    },
+  };
+}
