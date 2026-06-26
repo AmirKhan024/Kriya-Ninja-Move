@@ -1,0 +1,36 @@
+/**
+ * Master game registry — all 11 Kriya Move assessments.
+ * Add each config here as Phase B games are ported.
+ * Order matches the index.html launcher order (sortOrder field).
+ */
+
+import { catStanceConfig } from './cat-stance.config';
+import { peacockStanceConfig } from './peacock-stance.config';
+import type { GameConfig } from './types';
+
+export type { GameConfig };
+export * from './types';
+
+// All registered game configs — add each new game here when its config is created.
+export const ALL_GAME_CONFIGS: GameConfig[] = [
+  catStanceConfig,
+  peacockStanceConfig,
+  // Phase B games are added below as each is ported:
+  // fishTapConfig,
+  // flamingoShoulderSunriseConfig,
+  // highKickConfig,
+  // horseStanceSidebendConfig,
+  // elephantStanceConfig,
+  // chuvadukalFootworkConfig,
+  // snakeStrikeConfig,
+  // meipayattuBodywaveConfig,
+  // snakeCoilConfig,
+];
+
+export function getGameConfig(id: string): GameConfig | undefined {
+  return ALL_GAME_CONFIGS.find(c => c.id === id);
+}
+
+export const VISIBLE_GAME_CONFIGS: GameConfig[] = ALL_GAME_CONFIGS
+  .filter(c => c.isVisible !== false)
+  .sort((a, b) => a.sortOrder - b.sortOrder);
