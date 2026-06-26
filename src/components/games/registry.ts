@@ -58,13 +58,84 @@ export const GAME_COMPONENTS: Record<string, GameComponents> = {
       { ssr: false },
     ) as ComponentType<ReportViewProps>,
   },
-  // Phase B entries are added below as each game is ported:
-  // 'high-kick': { GameLayer: ..., ReportView: ... },
-  // 'flamingo-shoulder-sunrise': { GameLayer: ..., ReportView: ... },
-  // 'horse-stance-sidebend': { GameLayer: ..., ReportView: ... },
-  // 'elephant-stance': { GameLayer: ..., ReportView: ... },
-  // 'snake-coil': { GameLayer: ..., ReportView: ... },
-  // 'meipayattu-bodywave': { GameLayer: ..., ReportView: ... },
-  // 'chuvadukal-footwork': { GameLayer: ..., ReportView: ... },
-  // 'snake-strike': { GameLayer: ..., ReportView: ... },
+  'flamingo-shoulder-sunrise': {
+    GameLayer: dynamic(
+      () => import('./flamingo-shoulder-sunrise/game-layer').then(m => ({ default: m.GameLayer })),
+      { ssr: false },
+    ) as ComponentType<GameLayerProps>,
+    ReportView: dynamic(
+      () => import('./flamingo-shoulder-sunrise/report-view').then(m => ({ default: m.ReportView })),
+      { ssr: false },
+    ) as ComponentType<ReportViewProps>,
+  },
+  'high-kick': {
+    GameLayer: dynamic(
+      () => import('./high-kick/game-layer').then(m => ({ default: m.GameLayer })),
+      { ssr: false },
+    ) as ComponentType<GameLayerProps>,
+    ReportView: dynamic(
+      () => import('./high-kick/report-view').then(m => ({ default: m.ReportView })),
+      { ssr: false },
+    ) as ComponentType<ReportViewProps>,
+  },
+  'horse-stance-sidebend': {
+    GameLayer: dynamic(
+      () => import('./horse-stance-sidebend/game-layer').then(m => ({ default: m.GameLayer })),
+      { ssr: false },
+    ) as ComponentType<GameLayerProps>,
+    ReportView: dynamic(
+      () => import('./horse-stance-sidebend/report-view').then(m => ({ default: m.ReportView })),
+      { ssr: false },
+    ) as ComponentType<ReportViewProps>,
+  },
+  'elephant-stance': {
+    GameLayer: dynamic(
+      () => import('./elephant-stance/game-layer').then(m => ({ default: m.GameLayer })),
+      { ssr: false },
+    ) as ComponentType<GameLayerProps>,
+    ReportView: dynamic(
+      () => import('./elephant-stance/report-view').then(m => ({ default: m.ReportView })),
+      { ssr: false },
+    ) as ComponentType<ReportViewProps>,
+  },
+  'chuvadukal-footwork': {
+    GameLayer: dynamic(
+      () => import('./chuvadukal-footwork/game-layer').then(m => ({ default: m.GameLayer })),
+      { ssr: false },
+    ) as ComponentType<GameLayerProps>,
+    ReportView: dynamic(
+      () => import('./chuvadukal-footwork/report-view').then(m => ({ default: m.ReportView })),
+      { ssr: false },
+    ) as ComponentType<ReportViewProps>,
+  },
+  'snake-strike': {
+    GameLayer: dynamic(
+      () => import('./snake-strike/game-layer').then(m => ({ default: m.GameLayer })),
+      { ssr: false },
+    ) as ComponentType<GameLayerProps>,
+    ReportView: dynamic(
+      () => import('./snake-strike/report-view').then(m => ({ default: m.ReportView })),
+      { ssr: false },
+    ) as ComponentType<ReportViewProps>,
+  },
+  'meipayattu-bodywave': {
+    GameLayer: dynamic(
+      () => import('./meipayattu-bodywave/game-layer').then(m => ({ default: m.GameLayer })),
+      { ssr: false },
+    ) as ComponentType<GameLayerProps>,
+    ReportView: dynamic(
+      () => import('./meipayattu-bodywave/report-view').then(m => ({ default: m.ReportView })),
+      { ssr: false },
+    ) as ComponentType<ReportViewProps>,
+  },
+  'snake-coil': {
+    GameLayer: dynamic(
+      () => import('./snake-coil/game-layer').then(m => ({ default: m.GameLayer })),
+      { ssr: false },
+    ) as ComponentType<GameLayerProps>,
+    ReportView: dynamic(
+      () => import('./snake-coil/report-view').then(m => ({ default: m.ReportView })),
+      { ssr: false },
+    ) as ComponentType<ReportViewProps>,
+  },
 };

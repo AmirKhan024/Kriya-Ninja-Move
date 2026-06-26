@@ -7,6 +7,14 @@
 import { catStanceConfig } from './cat-stance.config';
 import { peacockStanceConfig } from './peacock-stance.config';
 import { fishTapConfig } from './fish-tap.config';
+import { flamingoShoulderSunriseConfig } from './flamingo-shoulder-sunrise.config';
+import { highKickConfig } from './high-kick.config';
+import { horseStanceSidebendConfig } from './horse-stance-sidebend.config';
+import { elephantStanceConfig } from './elephant-stance.config';
+import { chuvadukalFootworkConfig } from './chuvadukal-footwork.config';
+import { snakeStrikeConfig } from './snake-strike.config';
+import { meipayattuBodywaveConfig } from './meipayattu-bodywave.config';
+import { snakeCoilConfig } from './snake-coil.config';
 import type { GameConfig } from './types';
 
 export type { GameConfig };
@@ -17,15 +25,14 @@ export const ALL_GAME_CONFIGS: GameConfig[] = [
   catStanceConfig,
   peacockStanceConfig,
   fishTapConfig,
-  // Phase B games are added below as each is ported:
-  // flamingoShoulderSunriseConfig,
-  // highKickConfig,
-  // horseStanceSidebendConfig,
-  // elephantStanceConfig,
-  // chuvadukalFootworkConfig,
-  // snakeStrikeConfig,
-  // meipayattuBodywaveConfig,
-  // snakeCoilConfig,
+  flamingoShoulderSunriseConfig,
+  highKickConfig,
+  horseStanceSidebendConfig,
+  elephantStanceConfig,
+  chuvadukalFootworkConfig,
+  snakeStrikeConfig,
+  meipayattuBodywaveConfig,
+  snakeCoilConfig,
 ];
 
 export function getGameConfig(id: string): GameConfig | undefined {
