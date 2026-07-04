@@ -15,6 +15,10 @@ import { chuvadukalFootworkConfig } from './chuvadukal-footwork.config';
 import { snakeStrikeConfig } from './snake-strike.config';
 import { meipayattuBodywaveConfig } from './meipayattu-bodywave.config';
 import { snakeCoilConfig } from './snake-coil.config';
+import { ankleRockerConfig } from './ankle-rocker.config';
+import { standingHipOpenerConfig } from './standing-hip-opener.config';
+import { reachAndRiseConfig } from './reach-and-rise.config';
+import { crossBodyReachConfig } from './cross-body-reach.config';
 import type { GameConfig } from './types';
 
 export type { GameConfig };
@@ -33,6 +37,10 @@ export const ALL_GAME_CONFIGS: GameConfig[] = [
   snakeStrikeConfig,
   meipayattuBodywaveConfig,
   snakeCoilConfig,
+  ankleRockerConfig,
+  standingHipOpenerConfig,
+  reachAndRiseConfig,
+  crossBodyReachConfig,
 ];
 
 export function getGameConfig(id: string): GameConfig | undefined {

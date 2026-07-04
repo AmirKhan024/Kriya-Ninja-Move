@@ -138,4 +138,44 @@ export const GAME_COMPONENTS: Record<string, GameComponents> = {
       { ssr: false },
     ) as ComponentType<ReportViewProps>,
   },
+  'ankle-rocker': {
+    GameLayer: dynamic(
+      () => import('./ankle-rocker/game-layer').then(m => ({ default: m.GameLayer })),
+      { ssr: false },
+    ) as ComponentType<GameLayerProps>,
+    ReportView: dynamic(
+      () => import('./ankle-rocker/report-view').then(m => ({ default: m.ReportView })),
+      { ssr: false },
+    ) as ComponentType<ReportViewProps>,
+  },
+  'standing-hip-opener': {
+    GameLayer: dynamic(
+      () => import('./standing-hip-opener/game-layer').then(m => ({ default: m.GameLayer })),
+      { ssr: false },
+    ) as ComponentType<GameLayerProps>,
+    ReportView: dynamic(
+      () => import('./standing-hip-opener/report-view').then(m => ({ default: m.ReportView })),
+      { ssr: false },
+    ) as ComponentType<ReportViewProps>,
+  },
+  'reach-and-rise': {
+    GameLayer: dynamic(
+      () => import('./reach-and-rise/game-layer').then(m => ({ default: m.GameLayer })),
+      { ssr: false },
+    ) as ComponentType<GameLayerProps>,
+    ReportView: dynamic(
+      () => import('./reach-and-rise/report-view').then(m => ({ default: m.ReportView })),
+      { ssr: false },
+    ) as ComponentType<ReportViewProps>,
+  },
+  'cross-body-reach': {
+    GameLayer: dynamic(
+      () => import('./cross-body-reach/game-layer').then(m => ({ default: m.GameLayer })),
+      { ssr: false },
+    ) as ComponentType<GameLayerProps>,
+    ReportView: dynamic(
+      () => import('./cross-body-reach/report-view').then(m => ({ default: m.ReportView })),
+      { ssr: false },
+    ) as ComponentType<ReportViewProps>,
+  },
 };

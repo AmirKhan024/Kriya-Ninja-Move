@@ -1,0 +1,114 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Base palette — dark navy matching Kriya V3 */
+  --color-background: #0A0E17;
+  --color-foreground: #FFFFFF;
+
+  /* Surface layers */
+  --color-surface: #131A2B;
+  --color-surface-2: #1A2336;
+  --color-surface-3: #1E2A45;
+
+  /* Muted */
+  --color-muted: #1E2A45;
+  --color-muted-foreground: #A0AEC0;
+
+  /* Accent teal — primary CTA */
+  --color-accent-teal: #00E5CC;
+  --color-accent-teal-hover: #00CEB7;
+  --color-accent-teal-soft: rgba(0, 229, 204, 0.12);
+  --color-accent-teal-border: rgba(0, 229, 204, 0.3);
+  --color-accent-teal-glow: rgba(0, 229, 204, 0.35);
+
+  /* Accent amber — warnings */
+  --color-accent-amber: #FFB547;
+  --color-accent-amber-soft: rgba(255, 181, 71, 0.12);
+  --color-accent-amber-border: rgba(255, 181, 71, 0.3);
+
+  /* Accent danger — faults */
+  --color-accent-danger: #FF4D6A;
+  --color-accent-danger-soft: rgba(255, 77, 106, 0.12);
+  --color-accent-danger-border: rgba(255, 77, 106, 0.3);
+
+  /* Semantic */
+  --color-accent-green: #22C55E;
+  --color-accent-red: #FF4D6A;
+  --color-accent-purple: #a855f7;
+}
+
+* {
+  box-sizing: border-box;
+  padding: 0;
+  margin: 0;
+}
+
+html,
+body {
+  max-width: 100vw;
+  overflow-x: hidden;
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+  font-family: Inter, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Prevent iOS bounce overscroll on game screens */
+body.game-active {
+  overflow: hidden;
+  position: fixed;
+  width: 100%;
+}
+
+/* Number inputs — hide spinner buttons */
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type='number'] {
+  -moz-appearance: textfield;
+}
+
+/* Range slider — custom styling matching Kriya V3 */
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  width: 18px;
+  border-radius: 50%;
+  background-color: var(--color-accent-teal);
+  margin-top: -7px;
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+  background: var(--color-surface-3);
+  border-radius: 4px;
+  height: 4px;
+}
+
+/* Landing page card hover */
+.activity-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--color-accent-teal) !important;
+  box-shadow: 0 8px 32px rgba(0, 229, 204, 0.15);
+}
+
+/* Responsive landing grid */
+@media (max-width: 600px) {
+  .activity-card {
+    flex: 1 1 100% !important;
+    max-width: 100% !important;
+    min-height: auto !important;
+  }
+}

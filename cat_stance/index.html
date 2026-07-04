@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cat Stance — BB7 Balance Assessment</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700;800&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="icon" href="data:,">
+</head>
+<body>
+
+  <!-- ======================================================
+       Screen 1: Landing
+  ====================================================== -->
+  <section id="screen-landing" class="screen active">
+    <div class="container">
+      <div class="card landing-card">
+        <div class="card-icon">
+          <!-- Cat Stance figure: right foot back, left foot light, knees bent, floor disc rings -->
+          <svg viewBox="0 0 120 120" width="120" height="120">
+            <!-- Body torso -->
+            <ellipse cx="58" cy="54" rx="9" ry="14" fill="none" stroke="#a855f7" stroke-width="2.5"/>
+            <!-- Head -->
+            <circle cx="58" cy="33" r="9" fill="none" stroke="#a855f7" stroke-width="2.5"/>
+            <!-- Left arm -->
+            <line x1="50" y1="50" x2="40" y2="62" stroke="#FFB547" stroke-width="2" stroke-linecap="round"/>
+            <!-- Right arm -->
+            <line x1="66" y1="50" x2="76" y2="62" stroke="#FFB547" stroke-width="2" stroke-linecap="round"/>
+            <!-- Back leg (right — step back, knee bent) -->
+            <line x1="58" y1="68" x2="48" y2="84" stroke="#a855f7" stroke-width="3" stroke-linecap="round"/>
+            <line x1="48" y1="84" x2="38" y2="98" stroke="#a855f7" stroke-width="3" stroke-linecap="round"/>
+            <!-- Back foot (flat) -->
+            <line x1="32" y1="98" x2="42" y2="98" stroke="#a855f7" stroke-width="2.5" stroke-linecap="round"/>
+            <!-- Front leg (left — forward, toe only) -->
+            <line x1="58" y1="68" x2="70" y2="80" stroke="#00E5CC" stroke-width="3" stroke-linecap="round"/>
+            <line x1="70" y1="80" x2="80" y2="90" stroke="#00E5CC" stroke-width="3" stroke-linecap="round"/>
+            <!-- Front heel lifted — only toe tip -->
+            <line x1="78" y1="97" x2="88" y2="93" stroke="#00E5CC" stroke-width="2" stroke-linecap="round"/>
+            <!-- Tap disc rings around front toe -->
+            <circle cx="90" cy="96" r="8"  fill="none" stroke="#22C55E" stroke-width="1.5" opacity="0.5"/>
+            <circle cx="90" cy="96" r="13" fill="none" stroke="#22C55E" stroke-width="1" stroke-dasharray="3 2" opacity="0.3"/>
+            <!-- Weight arrow pointing backward -->
+            <line x1="58" y1="58" x2="46" y2="62" stroke="#ef4444" stroke-width="1.5" stroke-dasharray="3 2" opacity="0.7"/>
+            <polygon points="46,58 40,62 46,66" fill="#ef4444" opacity="0.7"/>
+          </svg>
+        </div>
+        <h1 class="card-title">Cat Stance</h1>
+        <p class="card-subtitle">Single-leg balance — tap the floor disc with your front toes while keeping all weight on your back leg</p>
+        <div class="card-meta">
+          <span class="meta-tag">Balance Baron · BB7</span>
+          <span class="meta-tag">6 taps · 2 sides</span>
+        </div>
+        <button id="btn-start" class="btn btn-primary" style="width:100%">Start Assessment</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================
+       Screen 2: User Info Form
+  ====================================================== -->
+  <section id="screen-form" class="screen">
+    <div class="container">
+      <div class="card form-card">
+        <h2>Your Information</h2>
+        <p class="form-desc">A few details to personalise your balance report.</p>
+        <form id="form-profile" novalidate>
+          <div class="form-group">
+            <label for="input-name">Name</label>
+            <input type="text" id="input-name" placeholder="Your name" autocomplete="off">
+          </div>
+          <div class="form-group">
+            <label for="input-age">Age</label>
+            <input type="number" id="input-age" placeholder="e.g. 45" min="15" max="99" required>
+          </div>
+          <div class="form-group">
+            <label for="input-gender">Gender</label>
+            <select id="input-gender" required>
+              <option value="" disabled selected>Select gender</option>
+              <option value="Male">Male</option>
+              <option value="Female">Female</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div id="camera-error" class="error-banner hidden"></div>
+          <button type="submit" id="btn-continue" class="btn btn-primary">Continue</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================
+       Screen 3: Instructions
+  ====================================================== -->
+  <section id="screen-instructions" class="screen">
+    <div class="container">
+      <div class="instr-card">
+        <h2 class="instr-title">Cat Stance — Directional Balance</h2>
+        <p class="instr-subtitle">Adopt the Cat Stance and tap a glowing floor disc with your front toes — while keeping all your weight on your back leg.</p>
+
+        <div class="steps-title">How it works</div>
+        <ul class="instr-steps">
+          <li><span class="num">1</span><span class="text">Calibration measures your neutral standing posture and then your Cat Stance. Stand naturally first, then step one foot back.</span></li>
+          <li><span class="num">2</span><span class="text">In Cat Stance: back foot flat, back knee bent, front foot forward with only the <strong>toes</strong> resting on the floor, weight on the back leg.</span></li>
+          <li><span class="num">3</span><span class="text">A <strong style="color:#22C55E">glowing disc</strong> appears near your front foot. Tap it with your toes, then lift back to the rest position — the disc respawns.</span></li>
+          <li><span class="num">4</span><span class="text">Compensations (weight shift forward, back hop, or front heel plant) are detected and score negatively — stay balanced on the back leg.</span></li>
+          <li><span class="num">5</span><span class="text">Complete <strong>6 taps</strong> on each side. After the first set the system re-calibrates for the opposite leg.</span></li>
+        </ul>
+
+        <div class="safety-bar">
+          <span class="safety-icon">⚠️</span>
+          <span><strong>Skip if you have ankle, knee, hip, or lower-back pain.</strong> Consult a physician if unsure. Stand on a non-slip surface. Keep the area around you clear.</span>
+        </div>
+
+        <div class="instr-actions">
+          <button id="btn-begin" class="btn btn-primary">I Understand — Let's Begin</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================
+       Screen 4: Setup Guide
+  ====================================================== -->
+  <section id="screen-setup-guide" class="screen">
+    <div class="container">
+      <div class="card setup-guide-card">
+        <h2>Position Your Device</h2>
+        <div class="setup-figure">
+          <svg viewBox="0 0 200 180" width="200" height="180">
+            <!-- Cat stance full body -->
+            <circle cx="105" cy="18" r="9" fill="none" stroke="#a855f7" stroke-width="2"/>
+            <line x1="105" y1="27" x2="105" y2="68" stroke="#a855f7" stroke-width="2.5" stroke-linecap="round"/>
+            <line x1="105" y1="44" x2="88" y2="56" stroke="#FFB547" stroke-width="2" stroke-linecap="round"/>
+            <line x1="105" y1="44" x2="122" y2="56" stroke="#FFB547" stroke-width="2" stroke-linecap="round"/>
+            <!-- Back leg -->
+            <line x1="105" y1="68" x2="92" y2="88" stroke="#a855f7" stroke-width="2.5" stroke-linecap="round"/>
+            <line x1="92" y1="88" x2="80" y2="108" stroke="#a855f7" stroke-width="2.5" stroke-linecap="round"/>
+            <line x1="74" y1="108" x2="84" y2="108" stroke="#a855f7" stroke-width="2" stroke-linecap="round"/>
+            <!-- Front leg -->
+            <line x1="105" y1="68" x2="118" y2="86" stroke="#00E5CC" stroke-width="2.5" stroke-linecap="round"/>
+            <line x1="118" y1="86" x2="128" y2="102" stroke="#00E5CC" stroke-width="2.5" stroke-linecap="round"/>
+            <!-- Front toe -->
+            <line x1="126" y1="108" x2="136" y2="104" stroke="#00E5CC" stroke-width="2" stroke-linecap="round"/>
+            <!-- Disc -->
+            <circle cx="138" cy="106" r="7" fill="none" stroke="#22C55E" stroke-width="1.5"/>
+            <!-- Camera -->
+            <rect x="16" y="48" width="20" height="36" rx="3" fill="none" stroke="#00E5CC" stroke-width="2"/>
+            <circle cx="26" cy="61" r="4" fill="none" stroke="#FFB547" stroke-width="1.5"/>
+            <!-- Arrow -->
+            <line x1="40" y1="66" x2="68" y2="66" stroke="#FFB547" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.6"/>
+            <polygon points="68,62 76,66 68,70" fill="#FFB547" opacity="0.6"/>
+            <!-- Floor -->
+            <line x1="16" y1="128" x2="184" y2="128" stroke="#1E2A45" stroke-width="1"/>
+            <text x="100" y="148" fill="#A0AEC0" font-size="9.5" font-family="Inter, sans-serif" text-anchor="middle">Full body visible — head to feet</text>
+            <text x="100" y="162" fill="#A0AEC0" font-size="9.5" font-family="Inter, sans-serif" text-anchor="middle">Stand far enough for the Cat Stance</text>
+          </svg>
+        </div>
+        <p class="setup-desc">Place your device so the camera sees your <strong>full body from head to feet</strong>. Stand far enough back that you can adopt the Cat Stance with your back leg straight behind you. Clear space around you — no furniture underfoot.</p>
+        <button id="btn-guide-done" class="btn btn-primary">I'm Ready — Start Calibration</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================
+       Screen 5: Activity (Calibration + Game)
+  ====================================================== -->
+  <section id="screen-activity" class="screen">
+    <div class="activity-container">
+      <div class="video-wrapper">
+        <video id="video" autoplay playsinline muted></video>
+        <canvas id="canvas"></canvas>
+
+        <!-- ── Calibration overlay ── -->
+        <div id="calibration-overlay" class="overlay">
+          <div class="calibration-text" id="calibration-text">
+            Stand so your full body is visible — arms relaxed, feet level
+          </div>
+          <div class="calibration-checklist" id="calibration-checklist"></div>
+          <div class="calibration-progress" id="calibration-progress">
+            <div class="progress-ring">
+              <svg viewBox="0 0 80 80">
+                <circle cx="40" cy="40" r="35" fill="none" stroke="#1E2A45" stroke-width="5"/>
+                <circle id="progress-circle" cx="40" cy="40" r="35" fill="none"
+                  stroke="#a855f7" stroke-width="5"
+                  stroke-dasharray="220" stroke-dashoffset="220"
+                  stroke-linecap="round" transform="rotate(-90 40 40)"/>
+              </svg>
+            </div>
+          </div>
+          <div id="calibration-timer" class="calibration-timer"></div>
+          <div id="calibration-timeout" class="calibration-timeout hidden">
+            <p>Calibration timed out. Make sure your full body is visible from head to feet and try again.</p>
+            <button id="btn-retry-calibration" class="btn btn-secondary" onclick="window.location.reload()">Retry</button>
+          </div>
+        </div>
+
+        <!-- ── Switch-set overlay (between Set 1 and Set 2) ── -->
+        <div id="switch-overlay" class="overlay hidden">
+          <div class="switch-prompt">
+            <div class="switch-icon">⚖️</div>
+            <div class="switch-title">Set 1 Complete!</div>
+            <div class="switch-message" id="switch-instruction">Step your LEFT foot back — right foot forward and light</div>
+            <div class="switch-countdown-wrap">
+              <div class="switch-countdown" id="switch-countdown">4</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Activity HUD ── -->
+        <div id="activity-hud" class="overlay hidden">
+          <!-- Timer — top centre -->
+          <div class="hud-top-center">
+            <div class="hud-timer-value" id="hud-timer">90s</div>
+          </div>
+
+          <!-- Set tag — top left -->
+          <div class="hud-top-left">
+            <div class="hud-metric">
+              <span class="label" id="hud-set">Set 1 / 2</span>
+            </div>
+          </div>
+
+          <!-- Taps — top right -->
+          <div class="hud-top-right">
+            <div class="hud-reps-label">TAPS</div>
+            <div class="hud-reps-value" id="hud-taps">0 / 6</div>
+          </div>
+
+          <!-- Comps — bottom left -->
+          <div class="hud-bottom-left">
+            <div class="hud-rep-chip">
+              <span class="hud-rep-chip-label">COMPS</span>
+              <span class="hud-rep-chip-value red" id="hud-comps">0</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Pose lost warning ── -->
+        <div id="pose-lost" class="pose-lost hidden">
+          Get back in frame!
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================
+       Screen 6: Report
+  ====================================================== -->
+  <section id="screen-report" class="screen">
+    <div class="container report-container">
+
+      <!-- Hero -->
+      <div class="report-hero">
+        <div class="musculage-hero">
+          <div class="musculage-label">Balance Age</div>
+          <div class="musculage-value" id="report-musculage">—</div>
+          <div class="musculage-bio">Bio age: <span id="report-age">—</span></div>
+          <div class="musculage-msg" id="report-musculage-msg"></div>
+        </div>
+        <div class="report-meta">
+          <div class="report-name" id="report-name">—</div>
+          <div class="report-test-id" id="report-test">Cat Stance · BB7</div>
+          <div class="report-date" id="report-date">—</div>
+          <div class="report-gender" id="report-gender"></div>
+          <div class="report-display-score-wrap">
+            Display score: <strong id="report-display-score">—</strong> / 100
+          </div>
+        </div>
+      </div>
+
+      <!-- Per-set cards -->
+      <div class="section-title">Set Results</div>
+      <div class="set-cards">
+        <div class="set-card" id="report-set-1">
+          <div class="set-card-label" id="report-set1-label">Set 1 — Right foot back</div>
+          <div class="set-stats">
+            <div class="set-stat green" id="report-set1-clean">—</div>
+            <div class="set-stat red"   id="report-set1-comp">—</div>
+            <div class="set-stat muted" id="report-set1-miss">—</div>
+            <div class="set-stat score" id="report-set1-score">—</div>
+          </div>
+        </div>
+        <div class="set-card" id="report-set-2">
+          <div class="set-card-label" id="report-set2-label">Set 2 — Left foot back</div>
+          <div class="set-stats">
+            <div class="set-stat green" id="report-set2-clean">—</div>
+            <div class="set-stat red"   id="report-set2-comp">—</div>
+            <div class="set-stat muted" id="report-set2-miss">—</div>
+            <div class="set-stat score" id="report-set2-score">—</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Leg asymmetry -->
+      <div class="section-title">Left / Right Asymmetry</div>
+      <div class="asymmetry-row">
+        <span class="asymmetry-pct" id="report-asymmetry">—</span>
+        <span class="asymmetry-label" id="report-asymmetry-label"></span>
+      </div>
+
+      <!-- Compensation breakdown -->
+      <div class="section-title">Compensations</div>
+      <div class="comp-breakdown">
+        <div class="comp-row">
+          <span class="comp-type">Weight transfer</span>
+          <span class="comp-count" id="report-comp-wt">—</span>
+          <div class="comp-bar-track"><div class="comp-bar" id="report-comp-wt-bar"></div></div>
+        </div>
+        <div class="comp-row">
+          <span class="comp-type">Back hop</span>
+          <span class="comp-count" id="report-comp-bh">—</span>
+          <div class="comp-bar-track"><div class="comp-bar" id="report-comp-bh-bar"></div></div>
+        </div>
+        <div class="comp-row">
+          <span class="comp-type">Front heel plant</span>
+          <span class="comp-count" id="report-comp-fp">—</span>
+          <div class="comp-bar-track"><div class="comp-bar" id="report-comp-fp-bar"></div></div>
+        </div>
+        <div class="comp-total" id="report-comp-total"></div>
+      </div>
+
+      <!-- CDE Pipeline detail -->
+      <div class="section-title">Score Pipeline</div>
+      <div class="pipeline-detail">
+        <div class="pipeline-row">
+          <span class="pip-label">Clean taps</span>
+          <span class="pip-val green" id="report-pipeline-green">—</span>
+        </div>
+        <div class="pipeline-row">
+          <span class="pip-label">Comp hits</span>
+          <span class="pip-val red" id="report-pipeline-red">—</span>
+        </div>
+        <div class="pipeline-row">
+          <span class="pip-label">Pre-conditioned</span>
+          <span class="pip-val" id="report-pipeline-pre">—</span>
+        </div>
+        <div class="pipeline-row">
+          <span class="pip-label">Age cohort factor</span>
+          <span class="pip-val" id="report-pipeline-cohort">—</span>
+        </div>
+        <div class="pipeline-row">
+          <span class="pip-label">Conditioned</span>
+          <span class="pip-val" id="report-pipeline-cond">—</span>
+        </div>
+        <div class="pipeline-row">
+          <span class="pip-label">Display score</span>
+          <span class="pip-val" id="report-pipeline-disp">—</span>
+        </div>
+      </div>
+
+      <!-- Gantt bar -->
+      <div class="gantt-row">
+        <div class="gantt-bar-green" id="gantt-bar-green"></div>
+        <div class="gantt-bar-red"   id="gantt-bar-red"></div>
+      </div>
+
+      <!-- Age slider -->
+      <div class="age-slider-section">
+        <div class="age-slider-label">Recalculate for age: <strong id="report-age-slider-label">—</strong></div>
+        <input type="range" id="report-age-slider" class="age-slider" min="18" max="85" value="35">
+      </div>
+
+      <!-- Safety copy -->
+      <div class="safety-bar report-safety">
+        <span class="safety-icon">ℹ️</span>
+        <span>This assessment is for informational purposes only and does not constitute medical advice. Consult a qualified healthcare professional before starting any balance or movement programme.</span>
+      </div>
+
+      <!-- Retake -->
+      <div class="report-actions">
+        <button id="btn-retake" class="btn btn-primary">Retake Assessment</button>
+      </div>
+
+    </div>
+  </section>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
