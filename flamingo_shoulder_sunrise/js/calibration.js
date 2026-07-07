@@ -18,9 +18,10 @@
 
 import { startDetectionLoop, stopDetectionLoop } from './mediapipe.js';
 import {
+  // BACKUP 2026-07-07: drawCalibrationInstruction removed — canvas text is cropped by object-fit:cover
+  // in the portrait stage (issue #2). Instructions come from the DOM #calibration-text element.
   drawSkeleton, drawStandingGhost, drawCalibrationGhost,
-  updateCalibrationChecklist, updateCalibrationProgress,
-  drawCalibrationInstruction
+  updateCalibrationChecklist, updateCalibrationProgress
 } from './ui.js';
 import { playCalibrationBeep, playRisingTone, speak } from './audio.js';
 import { onCalibrationComplete } from './app.js';
@@ -34,6 +35,8 @@ const LIFT_CONFIRM_MS      = 600;    // ms hold for leg lift (longer = intention
 const TIMEOUT_MS           = 30000;  // max calibration time per phase
 const MIN_CORE_CONF        = 0.3;    // min visibility for shoulders/hips
 const MIN_ANKLE_CONF       = 0.2;    // min visibility for ankles
+// ADDED 2026-07-07: ankles must sit above this normalized Y to count as "in frame" (issue #1).
+const ANKLE_IN_FRAME_MAX   = 0.98;
 const MIN_WRIST_CONF       = 0.2;    // min visibility for wrists
 const MIN_BODY_SPAN        = 0.38;   // shoulder-to-ankle span as fraction of frame
 const EXIT_BODY_SPAN       = 0.28;   // hysteresis: stay in-frame if above this
@@ -139,7 +142,7 @@ function onCalibrationFrame(landmarks, ctx, w, h) {
 
   // No landmarks
   if (!landmarks) {
-    drawCalibrationInstruction(ctx, w, h, 'Step closer — camera cannot see you');
+    // BACKUP 2026-07-07: removed canvas drawCalibrationInstruction (issue #2 — cropped text).
     _updateCalibText('Step closer to the camera');
     updateCalibrationChecklist([
       { label: 'Full body visible', pass: false },
@@ -188,17 +191,21 @@ function _runPreCalib(landmarks, ctx, w, h, now) {
     (lAnkle.visibility ?? 0) >= MIN_ANKLE_CONF &&
     (rAnkle.visibility ?? 0) >= MIN_ANKLE_CONF;
 
+  // ADDED 2026-07-07: Gate B2 — ankles must be INSIDE the frame (issue #1 root cause: feet off-frame
+  // made standingAnkleYNorm > 1 and broke drop detection). Require ankle Y < ANKLE_IN_FRAME_MAX.
+  const anklesInFrame = anklesVis && lAnkle.y < ANKLE_IN_FRAME_MAX && rAnkle.y < ANKLE_IN_FRAME_MAX;
+
   // Gate C: body height span (distance check) — shoulder-to-ankle
   let bodySpan = 0;
-  if (coreVis && anklesVis) {
+  if (coreVis && anklesInFrame) {
     const shoulderMidY = (lShoulder.y + rShoulder.y) / 2;
     const ankleMidY    = (lAnkle.y   + rAnkle.y)   / 2;
     bodySpan = Math.abs(ankleMidY - shoulderMidY);
   }
   const threshold = isHolding ? EXIT_BODY_SPAN : MIN_BODY_SPAN;
-  const gateC     = coreVis && anklesVis && bodySpan >= threshold;
+  const gateC     = coreVis && anklesInFrame && bodySpan >= threshold;
 
-  const allPassed = coreVis && anklesVis && gateC;
+  const allPassed = coreVis && anklesInFrame && gateC;
 
   // Throttled log
   if (now - lastLogTime > 1200) {
@@ -211,17 +218,18 @@ function _runPreCalib(landmarks, ctx, w, h, now) {
 
   // Instruction
   let msg;
-  if (!coreVis)    msg = 'Step closer — upper body must be fully visible';
-  else if (!anklesVis) msg = 'Step back so your full body fits in frame';
-  else if (!gateC) msg = 'Step back — you are too close to the camera';
-  else             msg = 'Hold still…';
+  if (!coreVis)          msg = 'Step closer — upper body must be fully visible';
+  else if (!anklesVis)   msg = 'Step back so your full body fits in frame';
+  else if (!anklesInFrame) msg = 'Step back — show your feet in the frame';
+  else if (!gateC)       msg = 'Step back — you are too close to the camera';
+  else                   msg = 'Hold still…';
 
-  drawCalibrationInstruction(ctx, w, h, msg);
+  // BACKUP 2026-07-07: removed canvas drawCalibrationInstruction (issue #2). DOM text only.
   _updateCalibText(msg);
 
   updateCalibrationChecklist([
-    { label: 'Full body visible', pass: coreVis && anklesVis },
-    { label: 'Ankles in frame',   pass: !!anklesVis },
+    { label: 'Full body visible', pass: coreVis && anklesInFrame },
+    { label: 'Feet in frame',     pass: !!anklesInFrame },
     { label: 'Distance OK',       pass: gateC }
   ]);
 
@@ -373,7 +381,7 @@ function _runLiftLeg(landmarks, ctx, w, h, now) {
   else if (!detectedSide) msg = 'Lift one leg — try raising it a bit higher';
   else msg = 'Hold still — ' + (detectedSide === 'left' ? 'left' : 'right') + ' leg lifted!';
 
-  drawCalibrationInstruction(ctx, w, h, msg);
+  // BACKUP 2026-07-07: removed canvas drawCalibrationInstruction (issue #2). DOM text only.
   _updateCalibText(msg);
 
   updateCalibrationChecklist([

@@ -41,6 +41,14 @@ export interface CalibrationData {
   timestamp: number;
 }
 
+// ADDED 2026-07-07: one time-sampled arm-angle reading for the report's
+// "Movement Over Time" line chart. t = seconds since play start; l/r = shoulder-flexion deg.
+export interface AngleSample {
+  t: number;
+  l: number;
+  r: number;
+}
+
 /** Raw data from activity engine — passed to scoring and report */
 export interface RawGameData {
   testId: string;
@@ -55,6 +63,8 @@ export interface RawGameData {
   paaRightArm: number;
   liftedFirst: string;
   elapsed: number;
+  // ADDED 2026-07-07: per-frame (throttled) arm-angle series for the Movement Over Time chart.
+  angleSeries: AngleSample[];
 }
 
 /** HUD state pushed to React on every game frame */
@@ -67,6 +77,12 @@ export interface HUDState {
   leg2Net: number;
   total: number;
   phaseState: string;
+  // ADDED 2026-07-07: production-style top banner needs elapsed time, live arm angle,
+  // a big dynamic bottom instruction, and a symmetry read-out.
+  elapsedSec: number;
+  armAngle: number;
+  instruction: string;
+  symmetryPct: number;
 }
 
 /** Switch-prompt countdown state */

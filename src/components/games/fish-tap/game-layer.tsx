@@ -9,6 +9,8 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { ArrowLeft } from 'lucide-react';
 import { createCalibrationEngine, type CalibrationEngine } from '@/games/fish-tap/calibration';
 import { createActivityEngine, type ActivityEngine } from '@/games/fish-tap/activity';
 import { cancelAllSpeech } from '@/games/fish-tap/audio';
@@ -17,7 +19,16 @@ import type {
 } from '@/games/fish-tap/types';
 import type { GameResult } from '@/lib/game/use-game-store';
 
-type Phase = 'init' | 'loading' | 'calib' | 'playing' | 'done';
+// ADDED 2026-07-07: `level_select` is the first phase — the user picks a speed level before the camera starts.
+type Phase = 'level_select' | 'init' | 'loading' | 'calib' | 'playing' | 'done';
+
+// Speed levels — L4 = the current (fastest) speed; lower levels scale fish speed down by level/4.
+const SPEED_LEVELS = [
+  { level: 1, label: 'Base', mult: '1×', desc: 'Slowest — easiest to catch' },
+  { level: 2, label: 'Level 2', mult: '2×', desc: 'A bit quicker' },
+  { level: 3, label: 'Level 3', mult: '3×', desc: 'Fast' },
+  { level: 4, label: 'Level 4', mult: '4×', desc: 'Fastest — full speed' },
+] as const;
 
 export interface GameLayerProps {
   age: number;
@@ -28,12 +39,15 @@ export interface GameLayerProps {
 const RING_C = 2 * Math.PI * 35;
 
 export function GameLayer({ onComplete }: GameLayerProps) {
+  const router    = useRouter();
   const videoRef  = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const onCompleteRef = useRef(onComplete);
   useEffect(() => { onCompleteRef.current = onComplete; });
 
-  const [phase, setPhase]             = useState<Phase>('init');
+  // ADDED 2026-07-07: chosen speed level (0 = not yet picked; gates camera init).
+  const [level, setLevel]             = useState(0);
+  const [phase, setPhase]             = useState<Phase>('level_select');
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [calibUI, setCalibUI]         = useState<CalibrationUIState>({
     message:     'Setting up camera…',
@@ -46,6 +60,9 @@ export function GameLayer({ onComplete }: GameLayerProps) {
   const [poseLost, setPoseLost] = useState(false);
 
   useEffect(() => {
+    // ADDED 2026-07-07: wait for a speed-level pick before starting the camera. Effect re-runs when
+    // `level` changes from 0 → chosen, then runs init() with the selected speed.
+    if (level === 0) return;
     let alive = true;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let poseLandmarker: any        = null;
@@ -141,7 +158,7 @@ export function GameLayer({ onComplete }: GameLayerProps) {
       onComplete: (calData) => {
         if (!alive) return;
         setPhase('playing');
-        engines.activity!.startGame(calData);
+        engines.activity!.startGame(calData, level);
       },
     });
 
@@ -218,13 +235,25 @@ export function GameLayer({ onComplete }: GameLayerProps) {
       stopDetLoop();
       if (stream) stream.getTracks().forEach(t => t.stop());
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [level]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const showLevelSelect  = phase === 'level_select';
   const showCalibOverlay = phase === 'init' || phase === 'loading' || phase === 'calib';
   const showHUD          = phase === 'playing';
 
   const timerSecs = Math.ceil(Math.max(0, hud.remaining));
-  const windowLabel = `W${hud.gameWindow}`;
+
+  // ADDED 2026-07-07: one severity-colored coach/warning banner (same pattern as the other games).
+  const alert: { text: string; sev: 'error' | 'warn' | 'info' } | null =
+    poseLost
+      ? { text: 'STEP BACK — GET FULLY IN FRAME', sev: 'warn' }
+      : { text: 'TAP THE FISH!', sev: 'info' };
+  const alertCls = {
+    error: 'bg-[#FF4D6A]/90 border-[#C01040] text-white',
+    warn:  'bg-[#FFB547]/90 border-[#B8791F] text-[#0A0E17]',
+    info:  'bg-black/60 border-[#00E5CC] text-white',
+  } as const;
+  const alertIcon = { error: '⚠', warn: '◎', info: '' } as const;
 
   return (
     <div className="relative w-full bg-black overflow-hidden" style={{ height: '100dvh' }}>
@@ -244,9 +273,35 @@ export function GameLayer({ onComplete }: GameLayerProps) {
       <video ref={videoRef} autoPlay playsInline muted
         className="absolute inset-0 w-full h-full object-cover"
         style={{ transform: 'scaleX(-1)' }} />
+      {/* BACKUP 2026-07-07: canvas had no object-fit — its bitmap stretched while the video used
+          object-cover, so the drawn fish/skeleton didn't sit on the video body. object-cover makes
+          the canvas map identically to the video (kept LANDSCAPE — fish need width). Rollback: drop object-cover. */}
       <canvas ref={canvasRef}
-        className="absolute inset-0 w-full h-full pointer-events-none"
+        className="absolute inset-0 w-full h-full object-cover pointer-events-none"
         style={{ transform: 'scaleX(-1)' }} />
+
+      {/* ADDED 2026-07-07: pre-game speed-level picker. Chosen level scales fish speed (L4 = current). */}
+      {showLevelSelect && !cameraError && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0A0E17] z-20 px-5 gap-6">
+          <div className="text-center">
+            <p className="text-[#00E5CC] font-heading font-bold text-[13px] tracking-[0.15em] uppercase">Fish Tap</p>
+            <h2 className="text-white font-heading font-bold text-[26px] mt-1">Choose your speed</h2>
+            <p className="text-slate-400 text-[14px] mt-1">Higher level = faster fish. Start at Base if it feels too quick.</p>
+          </div>
+          <div className="grid grid-cols-2 gap-3 w-full max-w-[420px]">
+            {SPEED_LEVELS.map(l => (
+              <button key={l.level} type="button" onClick={() => { setLevel(l.level); setPhase('init'); }}
+                className="rounded-2xl border border-white/12 bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.98] transition-all px-4 py-4 text-left">
+                <div className="flex items-baseline justify-between">
+                  <span className="font-heading font-bold text-white text-[18px]">{l.label}</span>
+                  <span className="font-heading font-black text-[#FFB547] text-[24px] tabular-nums">{l.mult}</span>
+                </div>
+                <p className="text-slate-400 text-[12px] mt-1">{l.desc}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {showCalibOverlay && !cameraError && (
         <div className="absolute inset-0 flex flex-col items-center justify-start pt-8 bg-black/55 gap-5 px-4">
@@ -286,35 +341,63 @@ export function GameLayer({ onComplete }: GameLayerProps) {
         </div>
       )}
 
+      {/* ── HUD — production-style (ADDED 2026-07-07) ──────────────────────────────
+          BACKUP: previous HUD was corner pills (timer / window / SCORE / TAPS).
+          Reason: match the production look + readable-from-distance fonts; add a big bottom banner.
+          Rollback: restore the corner-pill block from git. */}
       {showHUD && (
         <>
-          {/* Timer */}
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 pointer-events-none">
-            <p className="text-white font-bold text-[20px] tabular-nums drop-shadow-lg">{timerSecs}s</p>
-          </div>
-          {/* Window */}
-          <div className="absolute top-4 left-4 pointer-events-none">
-            <p className="text-[#00E5CC] text-[13px] font-bold drop-shadow">{windowLabel}</p>
-          </div>
-          {/* Score */}
-          <div className="absolute top-3 right-4 text-right pointer-events-none">
-            <p className="text-[9px] text-slate-400 uppercase tracking-wider">SCORE</p>
-            <p className="text-white font-bold text-[17px] tabular-nums">{Math.round(hud.totalPoints)}</p>
-          </div>
-          {/* Taps */}
-          <div className="absolute bottom-5 left-4 pointer-events-none">
-            <div className="flex items-center gap-2 bg-black/50 backdrop-blur-sm rounded-lg px-2.5 py-1.5">
-              <span className="text-[9px] text-slate-400 uppercase tracking-wider">TAPS</span>
-              <span className="text-[#00E5CC] font-bold text-[14px] tabular-nums">{hud.hits}</span>
+          <div className="absolute top-0 left-0 right-0 z-10 px-2.5 pt-2.5 pointer-events-none">
+            <div className="bg-black/60 backdrop-blur-sm rounded-2xl px-3 py-2.5 max-w-[440px] mx-auto">
+              <div className="flex items-center justify-center relative min-h-[30px]">
+                <button type="button" onClick={() => router.push('/')}
+                  className="absolute left-0 p-1.5 rounded-full bg-white/10 text-white pointer-events-auto"
+                  aria-label="Back to launcher">
+                  <ArrowLeft size={20} />
+                </button>
+                <p className="text-white font-heading font-bold text-[16px] leading-tight tracking-wide uppercase text-center px-11">
+                  Fish Tap
+                </p>
+              </div>
+              <div className="mt-2 grid grid-cols-3 text-center">
+                <div>
+                  <p className="text-[12px] text-slate-400 uppercase tracking-wide">Taps</p>
+                  <p className="text-[#00E5CC] font-heading font-bold text-[34px] tabular-nums leading-none">{hud.hits}</p>
+                </div>
+                <div className="border-x border-white/10">
+                  <p className="text-[12px] text-slate-400 uppercase tracking-wide">Time</p>
+                  <p className="text-white font-heading font-bold text-[34px] tabular-nums leading-none">{timerSecs}</p>
+                </div>
+                <div>
+                  <p className="text-[12px] text-slate-400 uppercase tracking-wide">Score</p>
+                  <p className="text-[#FFB547] font-heading font-bold text-[34px] tabular-nums leading-none">{Math.round(hud.totalPoints)}</p>
+                </div>
+              </div>
+            </div>
+            <div className="mt-2 flex flex-wrap justify-center gap-2">
+              <span className="bg-black/55 rounded-lg px-3 py-1.5 text-[14px] font-semibold">
+                <span className="text-slate-400 mr-1">SPEED</span><span className="text-[#FFB547]">L{level} · {level}×</span>
+              </span>
+              <span className="bg-black/55 rounded-lg px-3 py-1.5 text-[14px] font-semibold">
+                <span className="text-slate-400 mr-1">WAVE</span><span className="text-white">{hud.gameWindow}</span>
+              </span>
             </div>
           </div>
-        </>
-      )}
 
-      {poseLost && (
-        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 bg-red-600/90 backdrop-blur-sm text-white text-[14px] font-bold px-4 py-2 rounded-lg shadow-lg pointer-events-none">
-          Get back in frame!
-        </div>
+          {/* Unified bottom coach/warning banner */}
+          {alert && (
+            <div className="absolute bottom-0 left-0 right-0 z-30 px-2.5 pb-4 pointer-events-none">
+              <div className={`backdrop-blur-sm rounded-2xl px-4 py-3 flex items-center justify-center gap-2.5 border-b-4 max-w-[440px] mx-auto ${alertCls[alert.sev]}`}>
+                {alertIcon[alert.sev] && (
+                  <span className="text-[24px] leading-none flex-shrink-0">{alertIcon[alert.sev]}</span>
+                )}
+                <p className="font-heading font-bold text-[23px] leading-tight tracking-wide text-center">
+                  {alert.text}
+                </p>
+              </div>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
