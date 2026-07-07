@@ -37,10 +37,14 @@ import {
 // Constants
 // ============================================================
 const MAX_REPS_PER_LEG   = 5;
-const TOUCH_RADIUS       = 42;
+// BACKUP 2026-07-07: was `const TOUCH_RADIUS = 42;`
+// Reason: tap zone too tight — manager "couldn't tap the ball despite hand being on it". Widened for forgiveness. Rollback: restore 42.
+const TOUCH_RADIUS       = 64;
 const RED_BALL_RADIUS    = 22;
 const GREEN_BALL_RADIUS  = 26;
-const REACH_FACTOR       = 0.85;
+// BACKUP 2026-07-07: was `const REACH_FACTOR = 0.85;`
+// Reason: green balls sat too high/medial for a natural overhead-V reach — manager "balls too high to tap". Lowered so they land where the hand actually reaches. Rollback: restore 0.85.
+const REACH_FACTOR       = 0.70;
 const POSE_LOST_MS       = 3000;
 const EMA_ALPHA          = 0.30;
 
@@ -81,6 +85,22 @@ export interface ActivityEngine {
 
 function guardNaN(val: number, fallback: number): number {
   return (isNaN(val) || !isFinite(val)) ? fallback : val;
+}
+
+// ADDED 2026-07-07: lightweight console logging so the user can paste logs to diagnose
+// tap/placement issues. Throttled per-category (~1 line / 500ms) to avoid flooding the console.
+// Format matches the vanilla build: `[Flamingo][CATEGORY] message | {data}`.
+// Rollback: delete this helper and its call sites.
+const _dbgLast: Record<string, number> = {};
+function dbg(category: string, message: string, data?: unknown, throttleMs = 500): void {
+  const now = (typeof performance !== 'undefined' ? performance.now() : 0);
+  if (throttleMs > 0) {
+    const last = _dbgLast[category] ?? -Infinity;
+    if (now - last < throttleMs) return;
+    _dbgLast[category] = now;
+  }
+  const suffix = data !== undefined ? ' | ' + JSON.stringify(data) : '';
+  console.log('[Flamingo][' + category + '] ' + message + suffix);
 }
 
 export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngine {
@@ -147,7 +167,6 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
   // Helpers
   // ──────────────────────────────────────────────────────────────
   function _currentGreenHits(): number { return phaseState === 'leg1_play' ? leg1GreenHits : leg2GreenHits; }
-  void _currentGreenHits;
   function currentReps():      number { return phaseState === 'leg1_play' ? leg1Reps : leg2Reps; }
   function addGreenHit():       void  { if (phaseState === 'leg1_play') leg1GreenHits++; else leg2GreenHits++; }
   function addRep():            void  { if (phaseState === 'leg1_play') leg1Reps++;      else leg2Reps++;      }
@@ -227,11 +246,16 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
 
     // Green ball positions (dynamic, follow shoulders)
     const armPx = armLengthNorm * h * REACH_FACTOR;
+    // BACKUP 2026-07-07: top clamp was `Math.max(8, …)` on both balls.
+    // Reason: y=8 pinned the ball hard against the top edge, half-hidden and above natural reach.
+    // Now clamp to GREEN_BALL_RADIUS + 6 so a clamped ball stays fully on-screen (detection uses this
+    // same value, so it stays consistent). Rollback: restore Math.max(8, …).
+    const GREEN_BALL_TOP_MARGIN = GREEN_BALL_RADIUS + 6;
     const greenBallL = smLShoulder
-      ? { x: smLShoulder.x, y: Math.max(8, smLShoulder.y - armPx) }
+      ? { x: smLShoulder.x, y: Math.max(GREEN_BALL_TOP_MARGIN, smLShoulder.y - armPx) }
       : null;
     const greenBallR = smRShoulder
-      ? { x: smRShoulder.x, y: Math.max(8, smRShoulder.y - armPx) }
+      ? { x: smRShoulder.x, y: Math.max(GREEN_BALL_TOP_MARGIN, smRShoulder.y - armPx) }
       : null;
 
     // Red ball position (fixed from calib)
@@ -277,6 +301,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
                 addGreenHit();
                 popEffects.push({ x: greenBallL.x, y: greenBallL.y, startTime: now, color: '#22C55E', label: '+5' });
                 playGreenBallPop();
+                dbg('HIT', 'Left green ball popped', { leg: legNum, greenHits: _currentGreenHits() }, 0);
                 break;
               }
             }
@@ -293,6 +318,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
                 addGreenHit();
                 popEffects.push({ x: greenBallR.x, y: greenBallR.y, startTime: now, color: '#22C55E', label: '+5' });
                 playGreenBallPop();
+                dbg('HIT', 'Right green ball popped', { leg: legNum, greenHits: _currentGreenHits() }, 0);
                 break;
               }
             }
@@ -305,6 +331,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
           if (leftBallHit && rightBallHit) {
             addRep();
             const reps = currentReps();
+            dbg('REP', 'Rep complete', { leg: legNum, reps }, 0);
 
             if (now - lastRepAlert > 500) {
               playRepComplete();
@@ -342,9 +369,35 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
         addRedPop();
         popEffects.push({ x: redBallX, y: redBallY, startTime: now, color: '#FF4D6A', label: '-5' });
         playRedBallPenalty();
+        dbg('PENALTY', 'Red ball drop', { leg: legNum, liftedAnkleY: Math.round((smLiftedAnkleY ?? 0) * 1000) / 1000 }, 0);
       } else if (!isInDropZone && smLiftedAnkleY < exitZoneY) {
         redBallDropped = false;
       }
+    }
+
+    // Throttled per-frame diagnostics — nearest hand→ball distance vs TOUCH_RADIUS.
+    // Lets the user see WHY a ball did/didn't pop (distance too large, pose lost, ball clamped).
+    if (landmarks) {
+      const handDist = (ball: { x: number; y: number } | null, ...pts: (NormalizedLandmark | undefined)[]): number | null => {
+        if (!ball) return null;
+        let min = Infinity;
+        for (const p of pts) {
+          if (!p || (p.visibility ?? 0) < 0.15) continue;
+          const dx = p.x * w - ball.x, dy = p.y * h - ball.y;
+          min = Math.min(min, Math.sqrt(dx * dx + dy * dy));
+        }
+        return min === Infinity ? null : Math.round(min);
+      };
+      dbg('PLAY', 'frame', {
+        leg: legNum,
+        armsState,
+        poseLost: isPoseLost,
+        ballL: greenBallL ? [Math.round(greenBallL.x), Math.round(greenBallL.y)] : null,
+        ballR: greenBallR ? [Math.round(greenBallR.x), Math.round(greenBallR.y)] : null,
+        distL: handDist(greenBallL, landmarks[15], landmarks[19]),
+        distR: handDist(greenBallR, landmarks[16], landmarks[20]),
+        touchR: TOUCH_RADIUS,
+      });
     }
 
     // Render (Policy O)
@@ -676,6 +729,11 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       leg2RisingTonePlayed  = false;
       leg2SmoothedAnkleYL   = null;
       leg2SmoothedAnkleYR   = null;
+
+      dbg('GAME', 'Leg 1 play started', {
+        armLengthNorm, standingAnkleYNorm, leg1LiftedSide,
+        REACH_FACTOR, TOUCH_RADIUS,
+      }, 0);
 
       callbacks.onPhaseChange('leg1_play');
       _updateHUD();
