@@ -9,6 +9,8 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { ArrowLeft } from 'lucide-react';
 import { createCalibrationEngine, type CalibrationEngine } from '@/games/flamingo-shoulder-sunrise/calibration';
 import { createActivityEngine, type ActivityEngine } from '@/games/flamingo-shoulder-sunrise/activity';
 import { cancelAllSpeech } from '@/games/flamingo-shoulder-sunrise/audio';
@@ -37,6 +39,7 @@ interface LiftLeg2UIState {
 
 export function GameLayer({ age, onComplete }: GameLayerProps) {
   void age;
+  const router    = useRouter();
   const videoRef  = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const onCompleteRef = useRef(onComplete);
@@ -51,7 +54,12 @@ export function GameLayer({ age, onComplete }: GameLayerProps) {
 
   const [hud, setHud] = useState<HUDState>({
     legNum: 1, greenHits: 0, reps: 0, redPops: 0, leg1Net: 0, leg2Net: 0, total: 0, phaseState: 'leg1_play',
+    // ADDED 2026-07-07: production-style HUD fields.
+    elapsedSec: 0, armAngle: 0, instruction: '', symmetryPct: 0,
   });
+
+  // ADDED 2026-07-07: transient coaching warning (wrong-leg). '' hides the banner.
+  const [warning, setWarning] = useState('');
 
   const [poseLost, setPoseLost] = useState(false);
   const [switchSecsLeft, setSwitchSecsLeft] = useState(4);
@@ -177,6 +185,8 @@ export function GameLayer({ age, onComplete }: GameLayerProps) {
       onLiftLeg2Progress:  frac     => { if (alive) setLiftLeg2UI(p => ({ ...p, progress: frac })); },
       onLiftLeg2Message:   msg      => { if (alive) setLiftLeg2UI(p => ({ ...p, message: msg })); },
       onComplete: rawData  => { if (alive) finishGame(rawData); },
+      // ADDED 2026-07-07: wrong-leg (and future) coaching warnings.
+      onWarning:  msg      => { if (alive) setWarning(msg); },
     });
 
     async function init() {
@@ -313,7 +323,9 @@ export function GameLayer({ age, onComplete }: GameLayerProps) {
               strokeDashoffset={RING_C * (1 - calibUI.progress)}
               transform="rotate(-90 40 40)" />
           </svg>
-          <p className="text-white text-[15px] font-medium text-center max-w-xs drop-shadow">
+          {/* BACKUP 2026-07-07: was text-[15px]/max-w-xs — bumped to a big, high-contrast line so it
+              reads from a distance (issue #2). font-heading + backdrop for legibility over video. */}
+          <p className="text-white text-[22px] leading-snug font-heading font-bold text-center max-w-md px-4 py-2 rounded-xl bg-black/50 drop-shadow-lg">
             {calibUI.message}
           </p>
           {calibUI.checklist.length > 0 && (
@@ -381,45 +393,89 @@ export function GameLayer({ age, onComplete }: GameLayerProps) {
         </div>
       )}
 
-      {/* ── HUD ── */}
+      {/* ── HUD — production-style (ADDED 2026-07-07) ────────────────────────────
+          BACKUP: previous HUD was corner pills (Leg / reps/5 / TOTAL + bottom HITS/DROPS/L1 NET).
+          Reason: manager wants the production look (image 1): a top REPS/TIME/ARM-ANGLE banner and a
+          big bottom instruction. The green/red-ball mechanic underneath is unchanged.
+          Rollback: restore the corner-pill block from git history. */}
       {showHUD && (
         <>
-          {/* Leg indicator */}
-          <div className="absolute top-4 left-4 pointer-events-none">
-            <p className="text-[#00E5CC] text-[13px] font-bold drop-shadow">Leg {hud.legNum}</p>
-          </div>
-          {/* Reps */}
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 pointer-events-none">
-            <p className="text-white font-bold text-[18px] tabular-nums drop-shadow-lg">
-              {hud.reps}/5 reps
-            </p>
-          </div>
-          {/* Total score */}
-          <div className="absolute top-3 right-4 text-right pointer-events-none">
-            <p className="text-[9px] text-slate-400 uppercase tracking-wider">TOTAL</p>
-            <p className="text-white font-bold text-[17px] tabular-nums">{hud.total}</p>
-          </div>
-          {/* Bottom bar */}
-          <div className="absolute bottom-5 left-4 right-4 pointer-events-none flex gap-3">
-            <div className="flex items-center gap-2 bg-black/50 backdrop-blur-sm rounded-lg px-2.5 py-1.5">
-              <span className="text-[9px] text-slate-400 uppercase tracking-wider">HITS</span>
-              <span className="text-emerald-400 font-bold text-[14px] tabular-nums">{hud.greenHits}</span>
+          {/* Top banner: title + back, then 3-stat row */}
+          <div className="absolute top-0 left-0 right-0 z-10 px-3 pt-3 pointer-events-none">
+            <div className="bg-black/55 backdrop-blur-sm rounded-2xl px-3 py-2.5">
+              <div className="flex items-center justify-center relative">
+                <button type="button" onClick={() => router.push('/')}
+                  className="absolute left-0 p-1.5 rounded-full bg-white/10 text-white pointer-events-auto"
+                  aria-label="Back to launcher">
+                  <ArrowLeft size={18} />
+                </button>
+                <p className="text-white font-heading font-bold text-[15px] tracking-[0.15em] uppercase">
+                  Shoulder Sunrise
+                </p>
+              </div>
+              <div className="mt-2 grid grid-cols-3 text-center">
+                <div>
+                  <p className="text-[10px] text-slate-400 uppercase tracking-wider">Reps</p>
+                  <p className="text-[#00E5CC] font-heading font-bold text-[22px] tabular-nums leading-none">
+                    {hud.reps}<span className="text-slate-500 text-[14px]">/5</span>
+                  </p>
+                </div>
+                <div className="border-x border-white/10">
+                  <p className="text-[10px] text-slate-400 uppercase tracking-wider">Time</p>
+                  <p className="text-white font-heading font-bold text-[22px] tabular-nums leading-none">
+                    {hud.elapsedSec}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-slate-400 uppercase tracking-wider">Arm Angle</p>
+                  <p className="text-[#FFB547] font-heading font-bold text-[22px] tabular-nums leading-none">
+                    {hud.armAngle}°
+                  </p>
+                </div>
+              </div>
             </div>
-            <div className="flex items-center gap-2 bg-black/50 backdrop-blur-sm rounded-lg px-2.5 py-1.5">
-              <span className="text-[9px] text-slate-400 uppercase tracking-wider">DROPS</span>
-              <span className="text-red-400 font-bold text-[14px] tabular-nums">{hud.redPops}</span>
-            </div>
-            <div className="flex items-center gap-2 bg-black/50 backdrop-blur-sm rounded-lg px-2.5 py-1.5 ml-auto">
-              <span className="text-[9px] text-slate-400 uppercase tracking-wider">L1 NET</span>
-              <span className="text-white font-bold text-[14px] tabular-nums">{hud.leg1Net}</span>
+            {/* compact secondary chips */}
+            <div className="mt-2 flex justify-center gap-2">
+              <span className="bg-black/50 rounded-lg px-2.5 py-1 text-[11px] font-semibold">
+                <span className="text-slate-400 mr-1">LEG</span><span className="text-[#F472B6]">{hud.legNum}</span>
+              </span>
+              <span className="bg-black/50 rounded-lg px-2.5 py-1 text-[11px] font-semibold">
+                <span className="text-slate-400 mr-1">HITS</span><span className="text-emerald-400">{hud.greenHits}</span>
+              </span>
+              <span className="bg-black/50 rounded-lg px-2.5 py-1 text-[11px] font-semibold">
+                <span className="text-slate-400 mr-1">DROPS</span><span className="text-red-400">{hud.redPops}</span>
+              </span>
+              <span className="bg-black/50 rounded-lg px-2.5 py-1 text-[11px] font-semibold">
+                <span className="text-slate-400 mr-1">SYM</span><span className="text-white">{hud.symmetryPct}%</span>
+              </span>
             </div>
           </div>
+
+          {/* Big bottom instruction banner (readable from a distance) */}
+          {hud.instruction && !warning && (
+            <div className="absolute bottom-0 left-0 right-0 z-10 px-3 pb-4 pointer-events-none">
+              <div className="bg-black/60 backdrop-blur-sm rounded-2xl px-4 py-3 text-center border-b-2 border-[#FFB547]">
+                <p className="text-white font-heading font-bold text-[20px] leading-tight tracking-wide">
+                  {hud.instruction}
+                </p>
+              </div>
+            </div>
+          )}
         </>
+      )}
+
+      {/* ── Wrong-leg warning banner (ADDED 2026-07-07) ── */}
+      {warning && (
+        <div className="absolute bottom-4 left-3 right-3 z-30 pointer-events-none">
+          <div className="bg-[#FF4D6A]/95 backdrop-blur-sm rounded-2xl px-4 py-3 text-center shadow-lg">
+            <p className="text-white font-heading font-bold text-[19px] leading-tight">⚠ {warning}</p>
+          </div>
+        </div>
       )}
 
       {/* ── Pose-lost overlay ── */}
       {poseLost && (
-        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 bg-red-600/90 backdrop-blur-sm text-white text-[14px] font-bold px-4 py-2 rounded-lg shadow-lg pointer-events-none z-20">
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-red-600/90 backdrop-blur-sm text-white text-[16px] font-bold px-4 py-2 rounded-lg shadow-lg pointer-events-none z-20">
           Get back in frame!
         </div>
       )}
