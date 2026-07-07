@@ -25,7 +25,8 @@ import type {
 } from './types';
 import {
   drawSkeleton, drawGreenBall, drawRedBall, drawBallPop, drawScoreLabel,
-  drawCalibrationInstruction, drawCalibrationGhost,
+  // BACKUP 2026-07-07: drawCalibrationInstruction removed from import — no longer drawn on canvas (issue #2).
+  drawCalibrationGhost,
 } from './ui';
 import {
   playGreenBallPop, playRedBallPenalty, playRepComplete,
@@ -51,13 +52,34 @@ const EMA_ALPHA          = 0.30;
 const ARMS_UP_ENTER_OFFSET   = -0.02;
 const ARMS_UP_EXIT_OFFSET    =  0.14;
 
-const DROP_BAND_ENTER    = 0.05;
-const DROP_BAND_EXIT     = 0.08;
+// BACKUP 2026-07-07: removed `const DROP_BAND_ENTER = 0.05;` and `const DROP_BAND_EXIT = 0.08;`
+// which drove the OLD ankle-vs-standing drop test. Reason: feet leave frame (ankle Y > 1.0 in logs)
+// so ankle-based drops never fired (issue #1). Detection is now knee-based (below).
+// Rollback: restore those two consts + the ankle block in _handlePlayPhase.
 const DROP_COOLDOWN_MS   = 1200;
+
+// ADDED 2026-07-07: knee-relative drop detection (issue #1). Knees stay in frame even when
+// feet don't. kneeAsym = (standingKneeY − liftedKneeY) / torsoSpan, i.e. how much higher the
+// lifted knee is than the standing knee, in shoulder→hip torso units (scale-invariant).
+// A proper leg-lift gives a positive kneeAsym; when the leg lowers to the floor the knees
+// level out and kneeAsym → 0. Penalty fires when kneeAsym falls below ENTER; it must rise back
+// above EXIT before re-arming (hysteresis) + the DROP_COOLDOWN_MS debounce still applies.
+const KNEE_DROP_ENTER    = 0.06;   // kneeAsym below this ⇒ leg dropped ⇒ penalty
+const KNEE_DROP_EXIT     = 0.15;   // kneeAsym must climb back above this before re-arming
+const WRONG_LEG_ASYM     = 0.10;   // |kneeAsym| beyond this clearly identifies the lifted side
 
 const ANKLE_ASYM_ENTER   = 0.05;
 const ANKLE_ASYM_EXIT    = 0.03;
 const LIFT2_CONFIRM_MS   = 600;
+
+// ADDED 2026-07-07: wrong-leg warning (issue #3) — how long the wrong leg must be held
+// before warning, and the minimum gap between repeat warnings so audio/text never spam.
+const WRONG_LEG_CONFIRM_MS = 800;
+const WRONG_LEG_REPEAT_MS  = 4000;
+
+// ADDED 2026-07-07: arm-angle time-series sampling cadence + cap for the report chart.
+const ANGLE_SAMPLE_MS    = 200;
+const ANGLE_SAMPLE_MAX   = 400;
 
 const SWITCH_PROMPT_MS         = 4000;
 const SWITCH_CALIB_TIMEOUT_MS  = 25000;
@@ -76,6 +98,8 @@ export interface ActivityCallbacks {
   onLiftLeg2Progress: (frac: number) => void;
   onLiftLeg2Message:  (msg: string) => void;
   onComplete:         (rawData: RawGameData) => void;
+  // ADDED 2026-07-07: transient coaching warning (e.g. wrong-leg). msg='' clears the banner.
+  onWarning:          (msg: string) => void;
 }
 
 export interface ActivityEngine {
@@ -155,6 +179,20 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
   // Red ball state
   let redBallDropped     = false;
   let lastRedPenaltyTime = 0;
+  // ADDED 2026-07-07: EMA-smoothed knee SIDE-asymmetry (torso units).
+  // = (rightKneeY − leftKneeY)/torso ⇒ POSITIVE when the LEFT knee is higher (left leg lifted),
+  // NEGATIVE when the right knee is higher. Drives both knee-drop and wrong-leg detection.
+  let smKneeSideAsym: number | null = null;
+
+  // ADDED 2026-07-07: wrong-leg warning state (issue #3).
+  let wrongLegSince   = 0;   // when the wrong leg was first seen this streak (0 = not wrong)
+  let lastWrongLegWarn = 0;  // last time we warned (throttle)
+
+  // ADDED 2026-07-07: live arm angle + time-series for the report chart / HUD.
+  let currentArmAngle = 0;
+  let angleSeries: { t: number; l: number; r: number }[] = [];
+  let lastAngleSample = 0;
+  let currentInstruction = '';
 
   // Pop effects
   let popEffects: PopEffect[] = [];
@@ -182,7 +220,16 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     const leg2Net = Math.max(0, Math.min(50, leg2GreenHits * 5 - leg2RedPops * 5));
     const total   = leg1Net + leg2Net;
 
-    callbacks.onHUDUpdate({ legNum, greenHits: hits, reps, redPops, leg1Net, leg2Net, total, phaseState });
+    // ADDED 2026-07-07: production-style HUD fields (elapsed time, live arm angle, big
+    // instruction, symmetry). Symmetry = |L-R| / max(L,R) as a %, lower is better.
+    const elapsedSec  = startTime ? Math.round((performance.now() - startTime) / 1000) : 0;
+    const maxArm      = Math.max(paaLeftArm, paaRightArm, 1);
+    const symmetryPct = Math.round((Math.abs(paaLeftArm - paaRightArm) / maxArm) * 100);
+
+    callbacks.onHUDUpdate({
+      legNum, greenHits: hits, reps, redPops, leg1Net, leg2Net, total, phaseState,
+      elapsedSec, armAngle: Math.round(currentArmAngle), instruction: currentInstruction, symmetryPct,
+    });
   }
 
   // Shoulder-flexion angle helper (RR1 convention: 0°=arm down, 180°=overhead)
@@ -242,6 +289,31 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       const flexR = shoulderFlexionDeg(landmarks[12], landmarks[24], landmarks[16]);
       if (flexL > paaLeftArm)  paaLeftArm  = flexL;
       if (flexR > paaRightArm) paaRightArm = flexR;
+
+      // ADDED 2026-07-07: live arm angle (max of L/R) for the HUD ARM ANGLE readout.
+      currentArmAngle = Math.max(flexL, flexR);
+
+      // ADDED 2026-07-07: throttled arm-angle time-series for the report's Movement Over Time chart.
+      if (now - lastAngleSample >= ANGLE_SAMPLE_MS && angleSeries.length < ANGLE_SAMPLE_MAX) {
+        lastAngleSample = now;
+        angleSeries.push({
+          t: Math.round((now - startTime) / 100) / 10,   // seconds, 0.1s resolution
+          l: Math.round(flexL),
+          r: Math.round(flexR),
+        });
+      }
+
+      // ADDED 2026-07-07: knee side-asymmetry (issues #1/#3). Uses knees (in-frame) not ankles.
+      const lKnee = landmarks[25], rKnee = landmarks[26];
+      const lHip  = landmarks[23], rHip  = landmarks[24];
+      const midShoulderY = (landmarks[11] && landmarks[12]) ? (landmarks[11].y + landmarks[12].y) / 2 : null;
+      const midHipY      = (lHip && rHip) ? (lHip.y + rHip.y) / 2 : null;
+      const torso = (midShoulderY !== null && midHipY !== null) ? Math.abs(midHipY - midShoulderY) : null;
+      if (lKnee && rKnee && torso && torso > 0.05 &&
+          (lKnee.visibility ?? 0) >= 0.15 && (rKnee.visibility ?? 0) >= 0.15) {
+        const kneeSideAsym = (rKnee.y - lKnee.y) / torso;   // + when LEFT knee higher (left lifted)
+        smKneeSideAsym = smKneeSideAsym === null ? kneeSideAsym : alpha * kneeSideAsym + (1 - alpha) * smKneeSideAsym;
+      }
     }
 
     // Green ball positions (dynamic, follow shoulders)
@@ -266,7 +338,10 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
           : (calDataRef.liftedAnkleXNorm_R ?? calDataRef.liftedAnkleXNorm))
       : 0.5;
     const redBallX = redBallXNorm * w;
-    const redBallY = standingAnkleYNorm * h;
+    // BACKUP 2026-07-07: was `const redBallY = standingAnkleYNorm * h;`
+    // Reason: standingAnkleYNorm can be > 1 (feet off-frame) so the ball drew off-screen.
+    // Detection is knee-based now, so the ball is purely cosmetic — clamp it into the frame. Rollback: restore above.
+    const redBallY = Math.min(h - RED_BALL_RADIUS - 6, standingAnkleYNorm * h);
 
     // Arm state machine (up/down)
     const shoulderY = smLShoulder ? smLShoulder.y / h : 0.3;
@@ -357,21 +432,51 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       }
     }
 
-    // Red ball penalty detection (Policy H)
-    if (!isPoseLost && smLiftedAnkleY !== null) {
-      const dropZoneY    = standingAnkleYNorm - DROP_BAND_ENTER;
-      const exitZoneY    = standingAnkleYNorm - DROP_BAND_EXIT;
-      const isInDropZone = smLiftedAnkleY > dropZoneY;
+    // BACKUP 2026-07-07: red-ball detection USED the lifted ANKLE Y vs standingAnkleYNorm:
+    //   const dropZoneY = standingAnkleYNorm - DROP_BAND_ENTER; isInDropZone = smLiftedAnkleY > dropZoneY; …
+    // Reason: feet leave frame (ankle Y > 1.0 in logs) so it never fired (issue #1).
+    // Rollback: restore the ankle block (DROP_BAND_ENTER/EXIT + smLiftedAnkleY are still declared).
+    //
+    // ADDED 2026-07-07: knee-relative drop detection. activeAsym = how much higher the CURRENTLY-
+    // expected lifted knee is than the standing knee. When the leg lowers, activeAsym → 0.
+    if (!isPoseLost && smKneeSideAsym !== null) {
+      const activeLifted = legNum === 1 ? leg1LiftedSide : leg2LiftedSide;
+      const activeAsym   = activeLifted === 'left' ? smKneeSideAsym : -smKneeSideAsym;
+      const dropped      = activeAsym < KNEE_DROP_ENTER;
 
-      if (isInDropZone && !redBallDropped && (now - lastRedPenaltyTime > DROP_COOLDOWN_MS)) {
+      if (dropped && !redBallDropped && (now - lastRedPenaltyTime > DROP_COOLDOWN_MS)) {
         redBallDropped     = true;
         lastRedPenaltyTime = now;
         addRedPop();
         popEffects.push({ x: redBallX, y: redBallY, startTime: now, color: '#FF4D6A', label: '-5' });
         playRedBallPenalty();
-        dbg('PENALTY', 'Red ball drop', { leg: legNum, liftedAnkleY: Math.round((smLiftedAnkleY ?? 0) * 1000) / 1000 }, 0);
-      } else if (!isInDropZone && smLiftedAnkleY < exitZoneY) {
-        redBallDropped = false;
+        dbg('PENALTY', 'Leg dropped', { leg: legNum, activeAsym: Math.round(activeAsym * 100) / 100 }, 0);
+      } else if (activeAsym > KNEE_DROP_EXIT) {
+        redBallDropped = false;   // clearly re-lifted → re-arm
+      }
+      dbg('DROP', 'knee signal', { leg: legNum, activeAsym: Math.round(activeAsym * 100) / 100, dropped, armed: !redBallDropped });
+    }
+
+    // ADDED 2026-07-07: wrong-leg warning (issue #3). If the user lifts the OPPOSITE leg to the
+    // expected one, warn via banner + queued voice. Debounced (WRONG_LEG_CONFIRM_MS) so brief noise
+    // is ignored; repeat-throttled (WRONG_LEG_REPEAT_MS) so audio/text never spam or overlap.
+    if (!isPoseLost && smKneeSideAsym !== null) {
+      const expectedSide = legNum === 1 ? leg1LiftedSide : leg2LiftedSide;
+      let detectedSide: 'left' | 'right' | null = null;
+      if (smKneeSideAsym >  WRONG_LEG_ASYM) detectedSide = 'left';
+      else if (smKneeSideAsym < -WRONG_LEG_ASYM) detectedSide = 'right';
+
+      if (expectedSide && detectedSide && detectedSide !== expectedSide) {
+        if (wrongLegSince === 0) wrongLegSince = now;
+        if (now - wrongLegSince >= WRONG_LEG_CONFIRM_MS && now - lastWrongLegWarn >= WRONG_LEG_REPEAT_MS) {
+          lastWrongLegWarn = now;
+          callbacks.onWarning('Lift your ' + expectedSide + ' leg — the same one as before');
+          speak('Lift your ' + expectedSide + ' leg, the same one as before.', 'normal');
+          dbg('WRONGLEG', 'warned', { expected: expectedSide, detected: detectedSide }, 0);
+        }
+      } else {
+        if (wrongLegSince !== 0 && detectedSide === expectedSide) callbacks.onWarning('');
+        wrongLegSince = 0;
       }
     }
 
@@ -407,6 +512,16 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     if (greenBallR) drawGreenBall(ctx, greenBallR.x, greenBallR.y, GREEN_BALL_RADIUS, rightBallHit);
     drawRedBall(ctx, redBallX, redBallY, RED_BALL_RADIUS, redBallDropped);
     _renderPopEffects(ctx, now);
+
+    // ADDED 2026-07-07: big dynamic instruction for the production-style bottom banner.
+    const activeLiftedLabel = ((legNum === 1 ? leg1LiftedSide : leg2LiftedSide) || '').toUpperCase();
+    currentInstruction = isPoseLost
+      ? 'STEP BACK — GET FULLY IN FRAME'
+      : redBallDropped
+        ? 'LIFT YOUR ' + activeLiftedLabel + ' LEG BACK UP'
+        : armsState === 'down'
+          ? 'RAISE BOTH ARMS TO THE GREEN BALLS'
+          : 'TOUCH BOTH GREEN BALLS — KEEP YOUR LEG UP';
 
     _updateHUD();
   }
@@ -490,7 +605,9 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     }
 
     if (!landmarks) {
-      drawCalibrationInstruction(ctx, w, h, 'Step back into frame');
+      // BACKUP 2026-07-07: removed `drawCalibrationInstruction(ctx, w, h, 'Step back into frame')`
+      // (canvas text cropped by object-fit:cover — issue #2). Show via DOM overlay instead.
+      callbacks.onLiftLeg2Message('Step back into frame');
       callbacks.onLiftLeg2Progress(0);
       leg2HoldStartTime = 0;
       leg2IsHolding     = false;
@@ -548,7 +665,10 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     else if (!isCorrectSide)                   msg = 'Lift your ' + oppositeLabel + ' leg to continue';
     else                                       msg = 'Hold still — ' + oppositeLabel + ' leg lifted!';
 
-    drawCalibrationInstruction(ctx, w, h, msg);
+    // BACKUP 2026-07-07: was `drawCalibrationInstruction(ctx, w, h, msg);`
+    // Reason: canvas text is cropped by object-fit:cover in the portrait stage (issue #2 — the
+    // "upper body must be" text was sliced). The DOM overlay (onLiftLeg2Message) already shows it.
+    // Rollback: restore the canvas draw call.
     callbacks.onLiftLeg2Message(msg);
 
     if (allPassed) {
@@ -586,6 +706,11 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     redBallDropped = false;
     lastRedPenaltyTime = 0;
     smLiftedAnkleY = null;
+    // ADDED 2026-07-07: reset knee/wrong-leg state for leg 2 so signals don't carry over.
+    smKneeSideAsym = null;
+    wrongLegSince  = 0;
+    lastWrongLegWarn = 0;
+    callbacks.onWarning('');
 
     callbacks.onPhaseChange('leg2_play');
     _updateHUD();
@@ -643,6 +768,8 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       paaRightArm: Math.round(paaRightArm),
       liftedFirst: calDataRef?.liftedSide || 'left',
       elapsed:     Math.round(elapsed),
+      // ADDED 2026-07-07: arm-angle time-series for the Movement Over Time chart.
+      angleSeries: angleSeries.slice(),
     };
 
     speak('Well done! Your results are ready.');
@@ -729,6 +856,16 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       leg2RisingTonePlayed  = false;
       leg2SmoothedAnkleYL   = null;
       leg2SmoothedAnkleYR   = null;
+
+      // ADDED 2026-07-07: reset knee-drop, wrong-leg, arm-angle series + instruction state.
+      smKneeSideAsym   = null;
+      wrongLegSince    = 0;
+      lastWrongLegWarn = 0;
+      currentArmAngle  = 0;
+      angleSeries      = [];
+      lastAngleSample  = 0;
+      currentInstruction = '';
+      callbacks.onWarning('');
 
       dbg('GAME', 'Leg 1 play started', {
         armLengthNorm, standingAnkleYNorm, leg1LiftedSide,
