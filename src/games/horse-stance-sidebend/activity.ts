@@ -9,7 +9,7 @@
 // leanDeg sign: positive = user leans right (raw space). Validate with SIGN constant.
 // Direct port of activity.js — DOM coupling replaced with callbacks.
 
-import type { NormalizedLandmark, CalibrationData, RawGameData, HUDState, FrameCallback, PopEffect, TargetData } from './types';
+import type { NormalizedLandmark, CalibrationData, RawGameData, HUDState, FrameCallback, PopEffect, TargetData, LeanSample } from './types';
 import {
   drawSkeleton, drawTargetDisc, drawTiltIndicator,
   drawFoldLight, drawStanceLight, drawRepPips,
@@ -34,7 +34,9 @@ const GAME = {
   DURATION_S:         90,
   BALL_RADIUS_K:      0.55,
   SIDE_OUT_K:         1.3,
-  HIT_K:              1.15,
+  // BACKUP 2026-07-07: was HIT_K: 1.15 — widened the reach zone for smoother pops (manager:
+  // "balls not popping smoothly"). The clinical validBend gate is unchanged. Rollback: restore 1.15.
+  HIT_K:              1.4,
   LEAN_THRESHOLD_DEG: 14,
   FOLD_RATIO:         0.80,
   STANCE_RISE_TOL:    0.05,
@@ -73,6 +75,8 @@ export interface ActivityCallbacks {
   onHUDUpdate:        (state: HUDState) => void;
   onPoseLost:         (lost: boolean) => void;
   onComplete:         (rawData: RawGameData) => void;
+  // ADDED 2026-07-07: transient coaching warning (compensations). msg='' clears the banner.
+  onWarning:          (msg: string) => void;
 }
 
 export interface ActivityEngine {
@@ -129,6 +133,21 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
 
   // Cache for render when landmarks are null
   let lastT: TargetData | null = null;
+
+  // ADDED 2026-07-07: production-HUD + report support.
+  let leanSeries: LeanSample[] = [];   // {t, signed-lean-deg} for the Movement Over Time chart
+  let lastLeanSample = 0;
+  let currentInstruction = '';
+  let lastWarning = '';                // last string sent to onWarning (dedup)
+  const ANGLE_SAMPLE_MS  = 200;
+  const ANGLE_SAMPLE_MAX = 400;
+
+  function _emitWarning(msg: string): void {
+    if (msg !== lastWarning) {
+      lastWarning = msg;
+      callbacks.onWarning(msg);
+    }
+  }
 
   // ============================================================
   // Per-frame callback
@@ -195,6 +214,32 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
 
     drawRepPips(ctx, w, h, repIndex, tierDone, SIDE_ORDER);
     _renderPops(ctx, now);
+
+    // ADDED 2026-07-07: throttled signed-lean sampling for the Movement Over Time chart.
+    const leanDegNow = (leanEMA ?? 0) * 180 / Math.PI;
+    if (!isPoseLost && now - lastLeanSample >= ANGLE_SAMPLE_MS && leanSeries.length < ANGLE_SAMPLE_MAX) {
+      lastLeanSample = now;
+      leanSeries.push({ t: Math.round((now - tStart) / 100) / 10, lean: Math.round(leanDegNow) });
+    }
+
+    // ADDED 2026-07-07: amber correction warnings (priority: pose-lost > fold > stance-rise).
+    if (isPoseLost) {
+      _emitWarning('STEP BACK — GET FULLY IN FRAME');
+    } else if (renderT && renderT.forwardFold) {
+      _emitWarning('BEND SIDEWAYS, NOT FORWARD');
+    } else if (renderT && !renderT.inHorseStance) {
+      _emitWarning('STAY LOW — KEEP YOUR STANCE');
+    } else {
+      _emitWarning('');
+    }
+
+    // ADDED 2026-07-07: big neutral bottom-instruction (direction cue).
+    currentInstruction =
+      repIndex >= GAME.REPS   ? 'DONE!'
+      : waitingForReturn      ? 'RETURN TO CENTRE'
+      : SIDE_ORDER[repIndex] === 'R' ? 'BEND TO THE RIGHT →'
+      : '← BEND TO THE LEFT';
+
     _updateHUD(remain);
   }
 
@@ -425,6 +470,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       greenBusts,
       remaining:  remain,
       side:       sideLabel,
+      instruction: currentInstruction,
     });
   }
 
@@ -463,6 +509,8 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       foldFaults,
       stanceRiseFaults,
       elapsed,
+      // ADDED 2026-07-07: signed-lean time-series for the Movement Over Time chart.
+      leanSeries:       leanSeries.slice(),
     };
 
     speak('Well done! Your side-bend results are ready.');
@@ -506,6 +554,13 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       lastPoseTime      = performance.now();
       popEffects        = [];
       lastT             = null;
+
+      // ADDED 2026-07-07: reset production-HUD/report state.
+      leanSeries         = [];
+      lastLeanSample     = 0;
+      currentInstruction = '';
+      lastWarning        = '';
+      callbacks.onWarning('');
 
       speak('Go! Lean to the ' + SIDE_ORDER[0] + ' side to reach the targets. Stay low!', 'high');
       callbacks.startDetectionLoop(_onFrame);
