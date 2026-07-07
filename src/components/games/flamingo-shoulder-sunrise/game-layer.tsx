@@ -274,6 +274,24 @@ export function GameLayer({ age, onComplete }: GameLayerProps) {
 
   const liftProgress = showLiftLeg2 ? liftLeg2UI.progress : calibUI.progress;
 
+  // ADDED 2026-07-07 (round 3): one severity-colored coach/warning banner, derived by priority so
+  // the wrong-leg (extreme=red), pose-lost + knee-drop (subtle=amber), and normal coaching (neutral)
+  // never overlap. Only one shows at a time.
+  const alert: { text: string; sev: 'error' | 'warn' | 'info' } | null =
+    warning
+      ? { text: warning, sev: 'error' }
+      : poseLost
+        ? { text: 'STEP BACK — GET FULLY IN FRAME', sev: 'warn' }
+        : hud.instruction
+          ? { text: hud.instruction, sev: /back up|step back/i.test(hud.instruction) ? 'warn' : 'info' }
+          : null;
+  const alertCls = {
+    error: 'bg-[#FF4D6A]/90 border-[#C01040] text-white',
+    warn:  'bg-[#FFB547]/90 border-[#B8791F] text-[#0A0E17]',
+    info:  'bg-black/60 border-[#00E5CC] text-white',
+  } as const;
+  const alertIcon = { error: '⚠', warn: '◎', info: '' } as const;
+
   return (
     // BACKUP 2026-07-07: was `<div className="relative w-full bg-black overflow-hidden" style={{ height: '100dvh' }}>`
     // Reason: full-width landscape stage on laptop left no vertical room for overhead green balls +
@@ -400,84 +418,80 @@ export function GameLayer({ age, onComplete }: GameLayerProps) {
           Rollback: restore the corner-pill block from git history. */}
       {showHUD && (
         <>
-          {/* Top banner: title + back, then 3-stat row */}
-          <div className="absolute top-0 left-0 right-0 z-10 px-3 pt-3 pointer-events-none">
-            <div className="bg-black/55 backdrop-blur-sm rounded-2xl px-3 py-2.5">
-              <div className="flex items-center justify-center relative">
+          {/* Top banner: title + back, then 3-stat row.
+              BACKUP 2026-07-07 (round 3): title was "Shoulder Sunrise"; stat values text-[22px],
+              labels text-[10px], chips text-[11px]. Reason: manager plays from a distance and
+              couldn't read the metrics, and the name must be the full game name. Bumped sizes and
+              kept everything inside the narrow portrait stage (fixed px, wrap guards). Rollback:
+              restore the smaller sizes + "Shoulder Sunrise". */}
+          <div className="absolute top-0 left-0 right-0 z-10 px-2.5 pt-2.5 pointer-events-none">
+            <div className="bg-black/60 backdrop-blur-sm rounded-2xl px-3 py-2.5">
+              <div className="flex items-center justify-center relative min-h-[30px]">
                 <button type="button" onClick={() => router.push('/')}
                   className="absolute left-0 p-1.5 rounded-full bg-white/10 text-white pointer-events-auto"
                   aria-label="Back to launcher">
-                  <ArrowLeft size={18} />
+                  <ArrowLeft size={20} />
                 </button>
-                <p className="text-white font-heading font-bold text-[15px] tracking-[0.15em] uppercase">
-                  Shoulder Sunrise
+                <p className="text-white font-heading font-bold text-[16px] leading-tight tracking-wide uppercase text-center px-11">
+                  Flamingo Shoulder Sunrise
                 </p>
               </div>
               <div className="mt-2 grid grid-cols-3 text-center">
                 <div>
-                  <p className="text-[10px] text-slate-400 uppercase tracking-wider">Reps</p>
-                  <p className="text-[#00E5CC] font-heading font-bold text-[22px] tabular-nums leading-none">
-                    {hud.reps}<span className="text-slate-500 text-[14px]">/5</span>
+                  <p className="text-[12px] text-slate-400 uppercase tracking-wide">Reps</p>
+                  <p className="text-[#00E5CC] font-heading font-bold text-[34px] tabular-nums leading-none">
+                    {hud.reps}<span className="text-slate-500 text-[18px]">/5</span>
                   </p>
                 </div>
                 <div className="border-x border-white/10">
-                  <p className="text-[10px] text-slate-400 uppercase tracking-wider">Time</p>
-                  <p className="text-white font-heading font-bold text-[22px] tabular-nums leading-none">
+                  <p className="text-[12px] text-slate-400 uppercase tracking-wide">Time</p>
+                  <p className="text-white font-heading font-bold text-[34px] tabular-nums leading-none">
                     {hud.elapsedSec}
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-slate-400 uppercase tracking-wider">Arm Angle</p>
-                  <p className="text-[#FFB547] font-heading font-bold text-[22px] tabular-nums leading-none">
+                  <p className="text-[12px] text-slate-400 uppercase tracking-wide">Angle</p>
+                  <p className="text-[#FFB547] font-heading font-bold text-[34px] tabular-nums leading-none">
                     {hud.armAngle}°
                   </p>
                 </div>
               </div>
             </div>
-            {/* compact secondary chips */}
-            <div className="mt-2 flex justify-center gap-2">
-              <span className="bg-black/50 rounded-lg px-2.5 py-1 text-[11px] font-semibold">
+            {/* secondary chips — wrap so a 4th chip never gets clipped on small phones */}
+            <div className="mt-2 flex flex-wrap justify-center gap-2">
+              <span className="bg-black/55 rounded-lg px-3 py-1.5 text-[14px] font-semibold">
                 <span className="text-slate-400 mr-1">LEG</span><span className="text-[#F472B6]">{hud.legNum}</span>
               </span>
-              <span className="bg-black/50 rounded-lg px-2.5 py-1 text-[11px] font-semibold">
+              <span className="bg-black/55 rounded-lg px-3 py-1.5 text-[14px] font-semibold">
                 <span className="text-slate-400 mr-1">HITS</span><span className="text-emerald-400">{hud.greenHits}</span>
               </span>
-              <span className="bg-black/50 rounded-lg px-2.5 py-1 text-[11px] font-semibold">
+              <span className="bg-black/55 rounded-lg px-3 py-1.5 text-[14px] font-semibold">
                 <span className="text-slate-400 mr-1">DROPS</span><span className="text-red-400">{hud.redPops}</span>
               </span>
-              <span className="bg-black/50 rounded-lg px-2.5 py-1 text-[11px] font-semibold">
+              <span className="bg-black/55 rounded-lg px-3 py-1.5 text-[14px] font-semibold">
                 <span className="text-slate-400 mr-1">SYM</span><span className="text-white">{hud.symmetryPct}%</span>
               </span>
             </div>
           </div>
 
-          {/* Big bottom instruction banner (readable from a distance) */}
-          {hud.instruction && !warning && (
-            <div className="absolute bottom-0 left-0 right-0 z-10 px-3 pb-4 pointer-events-none">
-              <div className="bg-black/60 backdrop-blur-sm rounded-2xl px-4 py-3 text-center border-b-2 border-[#FFB547]">
-                <p className="text-white font-heading font-bold text-[20px] leading-tight tracking-wide">
-                  {hud.instruction}
+          {/* Unified bottom coach/warning banner (ADDED round 3).
+              BACKUP 2026-07-07: replaces THREE separate bottom elements (neutral instruction banner,
+              red wrong-leg banner, centered "Get back in frame") which could overlap. Reason: manager
+              wants one nicely-styled banner, color-coded by severity (amber=subtle, red=extreme).
+              Rollback: restore the three separate blocks from git. */}
+          {alert && (
+            <div className="absolute bottom-0 left-0 right-0 z-30 px-2.5 pb-4 pointer-events-none">
+              <div className={`backdrop-blur-sm rounded-2xl px-4 py-3 flex items-center justify-center gap-2.5 border-b-4 ${alertCls[alert.sev]}`}>
+                {alertIcon[alert.sev] && (
+                  <span className="text-[24px] leading-none flex-shrink-0">{alertIcon[alert.sev]}</span>
+                )}
+                <p className="font-heading font-bold text-[23px] leading-tight tracking-wide text-center">
+                  {alert.text}
                 </p>
               </div>
             </div>
           )}
         </>
-      )}
-
-      {/* ── Wrong-leg warning banner (ADDED 2026-07-07) ── */}
-      {warning && (
-        <div className="absolute bottom-4 left-3 right-3 z-30 pointer-events-none">
-          <div className="bg-[#FF4D6A]/95 backdrop-blur-sm rounded-2xl px-4 py-3 text-center shadow-lg">
-            <p className="text-white font-heading font-bold text-[19px] leading-tight">⚠ {warning}</p>
-          </div>
-        </div>
-      )}
-
-      {/* ── Pose-lost overlay ── */}
-      {poseLost && (
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-red-600/90 backdrop-blur-sm text-white text-[16px] font-bold px-4 py-2 rounded-lg shadow-lg pointer-events-none z-20">
-          Get back in frame!
-        </div>
       )}
       </div>{/* ADDED 2026-07-07: closes the portrait camera stage wrapper */}
     </div>

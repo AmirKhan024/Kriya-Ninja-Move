@@ -106,7 +106,8 @@ export function ReportView({ rawData: rawDataRec, profile, onPlayAgain }: Report
           <span className="inline-block text-[12px] font-semibold text-[#00E5CC] border border-[#00E5CC]/40 rounded-full px-3 py-1 font-heading">
             FA6 · Flexibility
           </span>
-          <h1 className="text-[26px] font-bold font-heading leading-tight">Shoulder Sunrise — Assessment Report</h1>
+          {/* BACKUP 2026-07-07: was "Shoulder Sunrise — Assessment Report" — use the full game name. */}
+          <h1 className="text-[26px] font-bold font-heading leading-tight">Flamingo Shoulder Sunrise — Assessment Report</h1>
           <p className="text-[13px] text-slate-400">Age: {profile.age} · Duration: {durationSec}s</p>
         </div>
 
@@ -253,7 +254,7 @@ export function ReportView({ rawData: rawDataRec, profile, onPlayAgain }: Report
 
         {/* ── Safety disclaimer ── */}
         <p className="text-[11px] text-slate-600 leading-relaxed">
-          Shoulder Sunrise is a <strong>wellness assessment</strong>, not a diagnostic tool. Mobility
+          Flamingo Shoulder Sunrise is a <strong>wellness assessment</strong>, not a diagnostic tool. Mobility
           Age is a tracking metric, not a medical result. Consult a physician first if unsure.
         </p>
 

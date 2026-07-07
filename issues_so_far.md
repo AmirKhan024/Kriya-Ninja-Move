@@ -30,6 +30,17 @@ green-ball / one-leg / red-ball **mechanic** (manager wants it kept, just fixed 
   (knee-drop, calibration gate, canvas-text removal, wrong-leg audio) but **not** the HUD/report
   visual redesign. It isn't served by `npm run dev`; redo there only if that build ships.
 
+### Round 3 — 2026-07-07 (branch `fix/flamingo-round3`) — UI polish only
+
+| # | Issue (as reported) | Fix | Files |
+|---|---|---|---|
+| R3-1 | In-game banner + report title said "Shoulder Sunrise" (wrong — game is **Flamingo Shoulder Sunrise**) | Renamed the HUD top-banner title, the report `<h1>`, and the report disclaimer to the full game name (matches `config.name`). | `game-layer.tsx`, `report-view.tsx` |
+| R3-2 | Warnings needed the nicer banner style + severity colors (amber = subtle, red = extreme) | Consolidated the 3 overlapping bottom elements (neutral instruction, red wrong-leg banner, centered "get back in frame") into **one** severity-colored banner, derived by priority in React: wrong-leg → **red/⚠**, pose-lost + knee-drop "lift your leg back up" → **amber/◎**, normal coaching → **neutral/teal**. Only one shows at a time, so they can't overlap. | `game-layer.tsx` |
+| R3-3 | HUD metrics too small to read from a distance; must not overlap/cut on laptop **and** mobile | Bumped REPS/TIME/ANGLE values 22→34px, labels 10→12px, chips 11→14px, bottom banner 20→23px. Used fixed px (the portrait stage is a ~360–410px column on both devices, so px is consistent) + `flex-wrap` on chips + wrapping banner text so nothing is cut on small (≤320px) phones. | `game-layer.tsx` |
+
+No engine/mechanic changes this round — severity is derived from existing engine signals
+(`onWarning`, `poseLost`, `hud.instruction`).
+
 ### Round 1 — 2026-07-07 (branch `fix/flamingo-shoulder-mobile-laptop`)
 
 | Issue | Fix |
