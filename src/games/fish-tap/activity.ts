@@ -42,7 +42,8 @@ export interface ActivityCallbacks {
 }
 
 export interface ActivityEngine {
-  startGame: (calData: CalibrationData) => void;
+  // ADDED 2026-07-07: `level` (1..4) sets the speed. speedMult = level/4 → L4 = current speed.
+  startGame: (calData: CalibrationData, level: number) => void;
   stop:      () => void;
 }
 
@@ -54,6 +55,9 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
   let running     = false;
   let startTime   = 0;
   let gameWindow  = 1;
+  // ADDED 2026-07-07: user-selected speed level (1..4) + its multiplier (level/4). L4 = current speed.
+  let selectedLevel = 4;
+  let speedMult     = 1;
   let w2Started   = false;
   let w3Started   = false;
   let forceSpawnNow = true;
@@ -82,7 +86,10 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
   function _spawnOneFish(w: number, h: number): void {
     const cx  = w + FISH_RADIUS;
     const cy  = h * 0.18 + Math.random() * h * 0.64;
-    const spd = (w + FISH_RADIUS) / CROSS_SECONDS[gameWindow];
+    // BACKUP 2026-07-07: was `const spd = (w + FISH_RADIUS) / CROSS_SECONDS[gameWindow];`
+    // Reason: manager felt the speed was too high; that speed is now Level 4. speedMult=level/4 scales
+    // fish velocity (L1 0.25× … L4 1×). Same fish spawn at every level. Rollback: drop `* speedMult`.
+    const spd = ((w + FISH_RADIUS) / CROSS_SECONDS[gameWindow]) * speedMult;
 
     activeFish.push({
       id: nextFishId++, cx, cy,
@@ -233,7 +240,8 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
 
     const rawData: RawGameData = {
       testId: 'NN6',
-      level: 1,
+      // BACKUP 2026-07-07: was hard-coded `level: 1`. Now the user-selected speed level.
+      level: selectedLevel,
       w1Taps, w2Taps, w3Taps,
       spawnedW1, spawnedW2, spawnedW3,
       w1Points:  guardNaN(Math.round(w1Points * 10) / 10, 0),
@@ -272,13 +280,13 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     if (elapsed >= W1_END && !w2Started) {
       w2Started = true; gameWindow = 2; lastSpawnTime = now; forceSpawnNow = true;
       if (lastWindowAlerted !== 2) {
-        lastWindowAlerted = 2; playWindowChime(); speak('Level 2 — fish are faster!');
+        lastWindowAlerted = 2; playWindowChime(); speak('Wave 2 — fish are faster!');
       }
     }
     if (elapsed >= W2_END && !w3Started) {
       w3Started = true; gameWindow = 3; lastSpawnTime = now; forceSpawnNow = true;
       if (lastWindowAlerted !== 3) {
-        lastWindowAlerted = 3; playWindowChime(); speak('Final level — give it everything!');
+        lastWindowAlerted = 3; playWindowChime(); speak('Final wave — give it everything!');
       }
     }
 
@@ -312,8 +320,11 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
   }
 
   return {
-    startGame(calData: CalibrationData): void {
+    startGame(calData: CalibrationData, level: number): void {
       void calData;
+      // ADDED 2026-07-07: apply the chosen speed level (1..4). speedMult = level/4 (L4 = current speed).
+      selectedLevel = Math.min(4, Math.max(1, Math.round(level || 4)));
+      speedMult     = selectedLevel / 4;
       running     = true;
       startTime   = performance.now();
       gameWindow  = 1;

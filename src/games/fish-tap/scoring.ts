@@ -132,6 +132,11 @@ export function calculateScores(rawData: {
     musculage = userAge / (conditioned / 100);
   }
   musculage = guardNaN(musculage, userAge * 2);
+  // BACKUP 2026-07-07: previously just `musculage = Math.round(musculage * 10) / 10;` (uncapped —
+  // could reach ~2×, or 3× via the conditioned<=0 branch). Reason: Mobility Age must not be double/
+  // triple the real age (manager, per the shared cap in issues_so_far.md). Clamp to [0.6×, 1.5×] age.
+  // Rollback: remove the clamp line below.
+  musculage = Math.min(userAge * 1.5, Math.max(userAge * 0.6, musculage));
   musculage = Math.round(musculage * 10) / 10;
 
   const ageDiff = musculage - userAge;
