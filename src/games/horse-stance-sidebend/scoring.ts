@@ -88,7 +88,15 @@ export function computeCDE(greenBusts: number, redBusts: number, age: number, pe
   const effectivePct   = conditionedPct - (penalPoints || 0);
   const displayScore   = Math.min(100, Math.max(0, effectivePct));   // cap display at 100
   const condFraction   = Math.max(0.01, effectivePct / 100);
-  const musculage      = Math.round(age / condFraction);              // uncapped → best < bio age
+  // BACKUP 2026-07-07: was `const musculage = Math.round(age / condFraction);` (uncapped).
+  // Reason: a low effectivePct made age/condFraction explode to 2×–100× the real age (manager:
+  // "muscle age can't be double or triple my actual age"). Clamp Mobility Age to [0.6×, 1.5×] age.
+  // Rollback: restore the uncapped line above. (Note in issues_so_far.md: the same age/condFraction
+  // formula is shared by other games and should get the same cap when each is touched.)
+  const rawMusculage   = age / condFraction;
+  const musculage      = Math.round(
+    Math.min(age * 1.5, Math.max(age * 0.6, rawMusculage)),
+  );
   return {
     xb: pre.xb, yb: pre.yb,
     preCondPct, cohort, factor,

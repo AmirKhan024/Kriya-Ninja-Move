@@ -9,6 +9,8 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { ArrowLeft } from 'lucide-react';
 import { createCalibrationEngine, type CalibrationEngine } from '@/games/horse-stance-sidebend/calibration';
 import { createActivityEngine, type ActivityEngine } from '@/games/horse-stance-sidebend/activity';
 import { cancelAllSpeech } from '@/games/horse-stance-sidebend/audio';
@@ -28,6 +30,7 @@ type Phase = 'init' | 'loading' | 'calib' | 'playing' | 'done';
 const RING_C = 2 * Math.PI * 35;
 
 export function GameLayer({ onComplete }: GameLayerProps) {
+  const router    = useRouter();
   const videoRef  = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -51,8 +54,11 @@ export function GameLayer({ onComplete }: GameLayerProps) {
     greenBusts: 0,
     remaining:  90,
     side:       'Lean R →',
+    instruction: '',
   });
-  const [poseLost, setPoseLost] = useState(false);
+  // ADDED 2026-07-07: transient amber compensation warnings (fold / stance-rise / pose-lost).
+  // Pose-lost is surfaced through this same banner (engine emits "STEP BACK ..."), so no separate state.
+  const [warning, setWarning] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -159,8 +165,9 @@ export function GameLayer({ onComplete }: GameLayerProps) {
       startDetectionLoop: startDetLoop,
       stopDetectionLoop:  stopDetLoop,
       onHUDUpdate: hudState => { if (alive) setHud(hudState); },
-      onPoseLost:  lost     => { if (alive) setPoseLost(lost); },
+      onPoseLost:  ()       => { /* surfaced via onWarning "STEP BACK …" instead of a separate banner */ },
       onComplete:  rawData  => { if (alive) finishGame(rawData); },
+      onWarning:   msg      => { if (alive) setWarning(msg); },
     });
 
     async function init() {
@@ -238,6 +245,21 @@ export function GameLayer({ onComplete }: GameLayerProps) {
   const timerRem  = timerSecs % 60;
   const timerText = `${timerMins}:${String(timerRem).padStart(2, '0')}`;
 
+  // ADDED 2026-07-07: one severity-colored coach/warning banner (same pattern as Flamingo).
+  // Priority: engine warning (amber corrections / pose-lost) > neutral instruction. Only one shows.
+  const alert: { text: string; sev: 'error' | 'warn' | 'info' } | null =
+    warning
+      ? { text: warning, sev: 'warn' }
+      : hud.instruction
+        ? { text: hud.instruction, sev: 'info' }
+        : null;
+  const alertCls = {
+    error: 'bg-[#FF4D6A]/90 border-[#C01040] text-white',
+    warn:  'bg-[#FFB547]/90 border-[#B8791F] text-[#0A0E17]',
+    info:  'bg-black/60 border-[#00E5CC] text-white',
+  } as const;
+  const alertIcon = { error: '⚠', warn: '◎', info: '' } as const;
+
   return (
     <div className="relative w-full bg-black overflow-hidden" style={{ height: '100dvh' }}>
 
@@ -256,8 +278,12 @@ export function GameLayer({ onComplete }: GameLayerProps) {
       <video ref={videoRef} autoPlay playsInline muted
         className="absolute inset-0 w-full h-full object-cover"
         style={{ transform: 'scaleX(-1)' }} />
+      {/* BACKUP 2026-07-07: canvas had no object-fit — the 1280x720 bitmap stretched to the box while
+          the video used object-cover, so the drawn target discs/skeleton didn't sit on the video body
+          (manager: "balls not popping smoothly"). object-cover makes the canvas map identically to the
+          video. Kept LANDSCAPE (no portrait stage) so the wide horse stance fits. Rollback: drop object-cover. */}
       <canvas ref={canvasRef}
-        className="absolute inset-0 w-full h-full pointer-events-none"
+        className="absolute inset-0 w-full h-full object-cover pointer-events-none"
         style={{ transform: 'scaleX(-1)' }} />
 
       {showCalibOverlay && !cameraError && (
@@ -298,56 +324,66 @@ export function GameLayer({ onComplete }: GameLayerProps) {
         </div>
       )}
 
+      {/* ── HUD — production-style (ADDED 2026-07-07) ──────────────────────────────
+          BACKUP: previous HUD was corner pills (timer / side cue / REP / SCORE / TIERS / COMPS).
+          Reason: match the Flamingo production look + readable-from-distance fonts; add a big bottom
+          instruction and a severity warning banner. Rollback: restore the corner-pill block from git. */}
       {showHUD && (
         <>
-          {/* Timer — top center */}
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 pointer-events-none">
-            <p className="text-white font-bold text-[20px] tabular-nums drop-shadow-lg">{timerText}</p>
-          </div>
-
-          {/* Side / direction cue — top left */}
-          <div className="absolute top-4 left-4 pointer-events-none">
-            <p className="text-[#00E5CC] text-[14px] font-bold drop-shadow">{hud.side}</p>
-          </div>
-
-          {/* Rep counter — top right */}
-          <div className="absolute top-3 right-4 text-right pointer-events-none">
-            <p className="text-[9px] text-slate-400 uppercase tracking-wider">REP</p>
-            <p className="text-white font-bold text-[17px] tabular-nums">
-              {Math.min(hud.repIndex + 1, hud.totalReps)}/{hud.totalReps}
-            </p>
-          </div>
-
-          {/* Score — bottom right */}
-          <div className="absolute bottom-16 right-4 text-right pointer-events-none">
-            <p className="text-[9px] text-slate-400 uppercase tracking-wider">SCORE</p>
-            <p className="text-white font-bold text-[17px] tabular-nums">{hud.hudScore}</p>
-          </div>
-
-          {/* Green tiers — bottom left */}
-          <div className="absolute bottom-16 left-4 pointer-events-none">
-            <div className="flex items-center gap-2 bg-black/50 backdrop-blur-sm rounded-lg px-2.5 py-1.5">
-              <span className="text-[9px] text-slate-400 uppercase tracking-wider">TIERS</span>
-              <span className="text-emerald-400 font-bold text-[14px] tabular-nums">{hud.greenBusts}/12</span>
+          {/* Top banner: back + title, then REP / TIME / SCORE, then TIERS/COMPS chips */}
+          <div className="absolute top-0 left-0 right-0 z-10 px-2.5 pt-2.5 pointer-events-none">
+            <div className="bg-black/60 backdrop-blur-sm rounded-2xl px-3 py-2.5 max-w-[440px] mx-auto">
+              <div className="flex items-center justify-center relative min-h-[30px]">
+                <button type="button" onClick={() => router.push('/')}
+                  className="absolute left-0 p-1.5 rounded-full bg-white/10 text-white pointer-events-auto"
+                  aria-label="Back to launcher">
+                  <ArrowLeft size={20} />
+                </button>
+                <p className="text-white font-heading font-bold text-[16px] leading-tight tracking-wide uppercase text-center px-11">
+                  Horse Stance Side Bend
+                </p>
+              </div>
+              <div className="mt-2 grid grid-cols-3 text-center">
+                <div>
+                  <p className="text-[12px] text-slate-400 uppercase tracking-wide">Rep</p>
+                  <p className="text-[#00E5CC] font-heading font-bold text-[34px] tabular-nums leading-none">
+                    {Math.min(hud.repIndex + 1, hud.totalReps)}<span className="text-slate-500 text-[18px]">/{hud.totalReps}</span>
+                  </p>
+                </div>
+                <div className="border-x border-white/10">
+                  <p className="text-[12px] text-slate-400 uppercase tracking-wide">Time</p>
+                  <p className="text-white font-heading font-bold text-[34px] tabular-nums leading-none">{timerText}</p>
+                </div>
+                <div>
+                  <p className="text-[12px] text-slate-400 uppercase tracking-wide">Score</p>
+                  <p className="text-[#FFB547] font-heading font-bold text-[34px] tabular-nums leading-none">{hud.hudScore}</p>
+                </div>
+              </div>
+            </div>
+            <div className="mt-2 flex flex-wrap justify-center gap-2">
+              <span className="bg-black/55 rounded-lg px-3 py-1.5 text-[14px] font-semibold">
+                <span className="text-slate-400 mr-1">TIERS</span><span className="text-emerald-400">{hud.greenBusts}/12</span>
+              </span>
+              <span className="bg-black/55 rounded-lg px-3 py-1.5 text-[14px] font-semibold">
+                <span className="text-slate-400 mr-1">COMPS</span><span className="text-red-400">{hud.redBusts}</span>
+              </span>
             </div>
           </div>
 
-          {/* Compensations — bottom center */}
-          {hud.redBusts > 0 && (
-            <div className="absolute bottom-16 left-1/2 -translate-x-1/2 pointer-events-none">
-              <div className="flex items-center gap-2 bg-black/50 backdrop-blur-sm rounded-lg px-2.5 py-1.5">
-                <span className="text-[9px] text-slate-400 uppercase tracking-wider">COMPS</span>
-                <span className="text-red-400 font-bold text-[14px] tabular-nums">{hud.redBusts}</span>
+          {/* Unified bottom coach/warning banner */}
+          {alert && (
+            <div className="absolute bottom-0 left-0 right-0 z-30 px-2.5 pb-4 pointer-events-none">
+              <div className={`backdrop-blur-sm rounded-2xl px-4 py-3 flex items-center justify-center gap-2.5 border-b-4 max-w-[440px] mx-auto ${alertCls[alert.sev]}`}>
+                {alertIcon[alert.sev] && (
+                  <span className="text-[24px] leading-none flex-shrink-0">{alertIcon[alert.sev]}</span>
+                )}
+                <p className="font-heading font-bold text-[23px] leading-tight tracking-wide text-center">
+                  {alert.text}
+                </p>
               </div>
             </div>
           )}
         </>
-      )}
-
-      {poseLost && (
-        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 bg-red-600/90 backdrop-blur-sm text-white text-[14px] font-bold px-4 py-2 rounded-lg shadow-lg pointer-events-none">
-          Get back in frame!
-        </div>
       )}
     </div>
   );

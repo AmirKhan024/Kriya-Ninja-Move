@@ -10,9 +10,10 @@
 
 import type { NormalizedLandmark, CalibrationData, CheckItem, FrameCallback } from './types';
 import {
+  // BACKUP 2026-07-07: drawCalibrationInstruction removed — canvas text can be cropped by
+  // object-fit:cover; the DOM overlay (onMessage) already shows it. Rollback: re-add + restore calls.
   drawSkeleton,
   drawHorseStanceGhost,
-  drawCalibrationInstruction,
 } from './ui';
 import { playCalibrationBeep, playRisingTone, speak } from './audio';
 
@@ -72,7 +73,7 @@ export function createCalibrationEngine(callbacks: CalibrationCallbacks): Calibr
     drawHorseStanceGhost(ctx, w, h);
 
     if (!landmarks) {
-      drawCalibrationInstruction(ctx, w, h, 'Step back — camera cannot see you');
+      // BACKUP 2026-07-07: removed canvas drawCalibrationInstruction (cropping). DOM overlay only.
       callbacks.onMessage('Step back so your full body is visible');
       callbacks.onChecklist([
         { label: 'Full body visible', pass: false },
@@ -143,7 +144,7 @@ export function createCalibrationEngine(callbacks: CalibrationCallbacks): Calibr
     else if (!chkUpright)  msg = 'Stand tall — trunk upright, less than 8° lean';
     else                   msg = 'Hold still…';
 
-    drawCalibrationInstruction(ctx, w, h, msg);
+    // BACKUP 2026-07-07: removed canvas drawCalibrationInstruction (cropping). DOM overlay only.
     callbacks.onMessage(msg);
     callbacks.onChecklist([
       { label: 'Full body visible', pass: !!chkBody },

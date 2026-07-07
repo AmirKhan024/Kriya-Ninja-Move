@@ -36,6 +36,13 @@ export interface CalibrationUIState {
   showTimeout: boolean;
 }
 
+// ADDED 2026-07-07: one time-sampled lean reading for the report's Movement Over Time chart.
+// t = seconds since play start; lean = signed lateral-lean degrees (+ right, − left).
+export interface LeanSample {
+  t: number;
+  lean: number;
+}
+
 /** Shape returned by getRawData() / onComplete in activity.ts */
 export interface RawGameData {
   testId: string;
@@ -50,6 +57,8 @@ export interface RawGameData {
   foldFaults: number;
   stanceRiseFaults: number;
   elapsed: number;
+  // ADDED 2026-07-07: per-frame (throttled) signed-lean series for the Movement Over Time chart.
+  leanSeries: LeanSample[];
 }
 
 /** HUD state pushed to onHUDUpdate every frame */
@@ -61,6 +70,8 @@ export interface HUDState {
   greenBusts: number;
   remaining: number;
   side: string;
+  // ADDED 2026-07-07: big dynamic bottom-instruction text for the production HUD.
+  instruction: string;
 }
 
 /** Pop effect entry — green hit or red fault burst */

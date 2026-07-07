@@ -1,58 +1,84 @@
 # Kriya Ninja Move — Issues Log
 
-Running log of reported issues, their root causes, and the fixes applied. Purpose: avoid
-re-introducing fixed bugs and avoid re-reporting things already handled. Newest round on top.
+Running log of reported issues, root causes, and fixes. Purpose: avoid re-introducing fixed bugs and
+avoid re-reporting things already handled. Newest on top.
 
 > The **live** game (what `npm run dev` serves) is the Next.js/TS version under `src/`, route
-> `/app/games/<id>`. The root folders (e.g. `flamingo_shoulder_sunrise/`) are standalone vanilla
-> copies **not** served by `npm run dev`; they are kept in sync for engine logic only.
+> `/app/games/<id>`. Root folders (e.g. `flamingo_shoulder_sunrise/`) are standalone vanilla copies
+> **not** served by `npm run dev`.
+>
+> All game fixes are merged into **`main`** and pushed to remote `amir`
+> (`https://github.com/AmirKhan024/Kriya-Ninja-Move.git`). Per-game branches are kept for rollback:
+> `fix/flamingo-shoulder-mobile-laptop`, `fix/flamingo-round2`, `fix/flamingo-round3`,
+> `fix/horse-stance-sidebend`, `fix/fish-tap-speed-levels`.
 
 ---
+
+## Game: Horse Stance Side Bend (FA8)
+
+### Round 2 — mirror + audio-sync (branch `fix/horse-stance-sidebend`)
+- **Left/right was mirrored:** target placement + valid-bend used a hard-coded `SIGN`, which put the
+  "R" target on the user's LEFT on a normal front camera — "bend right" contradicted the real/visual
+  side. Now the side is derived from the person's own shoulders
+  (`userRightDir = sign(rightShoulder.x − leftShoulder.x)`); target placement AND the valid-bend gate
+  use it, so "R" = the user's actual right on any device. Tilt indicator + the report's signed-lean
+  chart are signed the same way.
+- **L-R-L-R audio didn't sync:** rep 0 now spawns on the first valid frame (its cue + go-chime fire
+  like every rep); the side is announced (high priority) exactly when its targets appear; targets are
+  hidden during return-to-centre (shown only when tappable); the start line no longer speaks the bare
+  letter "R"; desynced compensation speech ("bend sideways", "stay low") removed (still shown live via
+  the amber banner + `sfxRed`).
+
+### Round 1 — bugs + production treatment
+- **Balls not popping smoothly:** canvas had no `object-fit` → overlay/video misalignment. Added
+  `object-cover` (kept landscape for the wide stance); bumped `HIT_K` 1.15→1.4.
+- **Wild Mobility Age (double/triple):** `musculage = age / condFraction` unbounded → clamped to
+  **[0.6×, 1.5×] age**.
+- Production HUD + report (WHERE YOU STAND, How You Did, PEAK LEAN L/R + ASYMMETRY, Attention,
+  Movement-Over-Time signed-lean chart), severity warning banner, bigger fonts; removed canvas-drawn
+  calibration text.
+
+## Game: Fish Tap (NN6) — branch `fix/fish-tap-speed-levels`
+- **Speed too high → speed levels:** pre-game "Choose your speed" screen (Levels 1–4).
+  `speedMult = level/4` scales fish velocity (L1 0.25× … L4 1× = the old/current speed); same fish
+  spawn at every level. Selected level stored in `rawData.level`, shown in HUD + report. Internal
+  wave voice lines relabeled "Wave 2/Final wave" to avoid clashing with the speed "Level".
+- Applied the shared **[0.6×, 1.5×] Mobility-Age cap** (Fish Tap also used the uncapped formula +
+  `age*3` branch).
+- `object-cover` on the canvas (kept landscape — fish need width); production HUD (TAPS/TIME/SCORE +
+  back + SPEED/WAVE chips, big banner, larger fonts, amber pose-lost warning); rebuilt report
+  (badge + speed tag, Reflex-Age hero, WHERE YOU STAND, How You Did, TAPS/ACCURACY/FAST-WAVE cards,
+  Attention, **Reflex-by-Wave** breakdown, Retake/Home + NEXT ACTION).
 
 ## Game: Flamingo Shoulder Sunrise (FA6)
-
-### Round 2 — 2026-07-07 (branch `fix/flamingo-round2`)
-
-| # | Issue (as reported) | Root cause | Fix | Files |
-|---|---|---|---|---|
-| 1 | Knee/leg-drop penalty never detected, especially after switching legs | Calibration captured ankles **below the frame** (`standingAnkleYNorm = 1.126`, logs) because the user was close to the laptop; drop detection compared the lifted **ankle** Y to that off-screen value, so it could never fire. **Zero** `[PENALTY]` events in the session. | (a) Detection rewritten to **knee side-asymmetry** (`(rKneeY−lKneeY)/torso`) — knees stay in frame even when feet don't; penalty when the lifted knee levels with the standing knee, with hysteresis + 1.2 s debounce. (b) Calibration now **rejects** feet-off-frame (`ankleY < 0.98`) with a "show your feet" prompt. New `[PENALTY]`/`[DROP]` console logs. | `src/games/flamingo-shoulder-sunrise/activity.ts`, `calibration.ts`; mirrored in `flamingo_shoulder_sunrise/js/{activity.js,calibration.js}` |
-| 2 | Calibration text "— upper body must be" cut/broken across the middle | Instruction text was drawn on the **canvas**, which round-1's `object-fit:cover` crops on the sides in the portrait stage. The DOM overlay already shows the same message → duplicate + broken. | Removed all `drawCalibrationInstruction(...)` canvas draws; rely on the DOM overlay only, and enlarged the calibration message (`font-heading`, ~22px) for far viewing. | `src/games/flamingo-shoulder-sunrise/{activity.ts,calibration.ts}`, `src/components/games/flamingo-shoulder-sunrise/game-layer.tsx`; mirrored in vanilla `js/` |
-| 3 | No feedback if the user lifts the wrong (opposite) leg mid-play | Not implemented | Added a **wrong-leg warning**: compares the currently-lifted side (knee asymmetry) to the expected side; after an 800 ms confirm it shows a red banner + a queued voice line "Lift your `<side>` leg, the same one as before" (repeat-throttled 4 s; uses the existing `speak()` dedup queue so it never overlaps other audio). | `activity.ts` (`onWarning` callback), `game-layer.tsx` (banner); vanilla mirror is audio-only |
-| 5 | In-game HUD + report should match production Kriya UI | The ninja build used an older HUD (corner pills) + report (mobility-age card + scoring-pipeline list) | **HUD** rebuilt to the production look: top banner with **REPS / TIME / ARM ANGLE** + back button + LEG/HITS/DROPS/SYM chips, and a **big dynamic bottom instruction** banner. **Report** rebuilt to match reference images: FA6·Flexibility badge → "Shoulder Sunrise — Assessment Report" → Mobility-Age hero → **WHERE YOU STAND** gradient bar (two markers) → interpretation → **How You Did** (WHAT WENT WELL / FOCUS NEXT TIME) → **PEAK LEFT / PEAK RIGHT / SYMMETRY** cards → Attention box → **Movement Over Time** line chart → Retake / Home → **NEXT ACTION** card. Required a new per-frame arm-angle **time-series** (`angleSeries` on `RawGameData`) for the chart. | `game-layer.tsx`, `report-view.tsx`, `activity.ts`, `types.ts` |
-
-Kept unchanged on purpose: scoring math, rep state machine, MediaPipe config, and the
-green-ball / one-leg / red-ball **mechanic** (manager wants it kept, just fixed + restyled).
-
-**Deferred (recorded so they aren't mistaken for regressions):**
-- **Issue #4 — extra "lift your knee" voice line on drop:** de-scoped by the user; the red-ball
-  penalty + DROPS counter already signal a drop. Revisit if the manager still wants a spoken cue.
-- **Vanilla visual redesign:** the root `flamingo_shoulder_sunrise/` copy got the **engine** fixes
-  (knee-drop, calibration gate, canvas-text removal, wrong-leg audio) but **not** the HUD/report
-  visual redesign. It isn't served by `npm run dev`; redo there only if that build ships.
-
-### Round 3 — 2026-07-07 (branch `fix/flamingo-round3`) — UI polish only
-
-| # | Issue (as reported) | Fix | Files |
-|---|---|---|---|
-| R3-1 | In-game banner + report title said "Shoulder Sunrise" (wrong — game is **Flamingo Shoulder Sunrise**) | Renamed the HUD top-banner title, the report `<h1>`, and the report disclaimer to the full game name (matches `config.name`). | `game-layer.tsx`, `report-view.tsx` |
-| R3-2 | Warnings needed the nicer banner style + severity colors (amber = subtle, red = extreme) | Consolidated the 3 overlapping bottom elements (neutral instruction, red wrong-leg banner, centered "get back in frame") into **one** severity-colored banner, derived by priority in React: wrong-leg → **red/⚠**, pose-lost + knee-drop "lift your leg back up" → **amber/◎**, normal coaching → **neutral/teal**. Only one shows at a time, so they can't overlap. | `game-layer.tsx` |
-| R3-3 | HUD metrics too small to read from a distance; must not overlap/cut on laptop **and** mobile | Bumped REPS/TIME/ANGLE values 22→34px, labels 10→12px, chips 11→14px, bottom banner 20→23px. Used fixed px (the portrait stage is a ~360–410px column on both devices, so px is consistent) + `flex-wrap` on chips + wrapping banner text so nothing is cut on small (≤320px) phones. | `game-layer.tsx` |
-
-No engine/mechanic changes this round — severity is derived from existing engine signals
-(`onWarning`, `poseLost`, `hud.instruction`).
-
-### Round 1 — 2026-07-07 (branch `fix/flamingo-shoulder-mobile-laptop`)
-
-| Issue | Fix |
-|---|---|
-| Mobile: green balls too high / can't tap despite hand on ball | Canvas overlay had no `object-fit`, so the drawn skeleton/balls didn't sit on the `object-cover` video. Added `object-fit:cover` to the canvas so overlay maps identically to the video. |
-| Laptop: wide "horizontal" layout couldn't fit green + red balls | Reworked the camera view into a centered **portrait 9:16 stage** (`min(100vw, 56.25dvh)`) for all screen sizes. |
-| Green balls too high / tap too strict | `REACH_FACTOR` 0.85 → 0.70, `TOUCH_RADIUS` 42 → 64, top clamp → `GREEN_BALL_RADIUS+6`. Added throttled `[Flamingo]` debug logs. |
+### Round 3 — `fix/flamingo-round3`
+- Full name in HUD banner + report; ONE severity-colored banner (wrong-leg red, pose-lost/knee-drop
+  amber, coaching neutral); enlarged distance-readable HUD fonts (no overlap/cut).
+### Round 2 — `fix/flamingo-round2`
+- Knee-drop never detected (feet below frame) → knee side-asymmetry detection + calibration
+  feet-in-frame gate; removed cropped canvas calibration text; wrong-leg warning; production HUD +
+  report + arm-angle time-series chart.
+### Round 1 — `fix/flamingo-shoulder-mobile-laptop`
+- Mobile "balls too high / can't tap": `object-fit:cover` on canvas + centered portrait 9:16 stage;
+  `REACH_FACTOR` 0.85→0.70, `TOUCH_RADIUS` 42→64.
 
 ---
+
+## Recurring root causes to check first on any camera game
+- **Canvas missing `object-fit:cover`** (overlay/video misalignment) — the #1 "taps/pops don't work".
+  Portrait 9:16 stage for narrow poses (Flamingo); keep landscape for wide/horizontal ones
+  (Horse Stance, Fish Tap).
+- **Uncapped `age / condFraction` Mobility Age** — clamp to **[0.6×, 1.5×] age** (also guard the
+  `conditioned<=0 → age*3` branch).
+- **Left/right must come from the body, not a constant** — derive the user's real right from the
+  shoulder landmarks (`sign(rightShoulder.x − leftShoulder.x)`); a hard-coded sign is mirror/device
+  dependent.
+- **Audio must be driven by the same state machine as the visuals** — announce a cue exactly when its
+  target appears; don't queue coaching speech that plays late (show it in the banner instead).
+- Old **corner-pill HUD + tiny fonts** and old **`Your Results` report** → apply the production
+  redesign (top stat banner, big bottom instruction, severity banner, WHERE YOU STAND, How You Did,
+  metric cards, a chart, Attention box, Retake/Home + NEXT ACTION).
 
 ## Conventions
 - Every changed line carries a dated backup comment: `BACKUP 2026-07-07: was <old> — Reason … Rollback …`.
-- Rollback via git: each round is a branch pushed to the user's remote `amir`
-  (`https://github.com/AmirKhan024/Kriya-Ninja-Move.git`).
 - Reuse design tokens in `src/app/globals.css` / `tailwind.config.ts` (accent-teal/amber/danger/green).
