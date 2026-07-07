@@ -39,12 +39,16 @@ import { onActivityComplete } from './app.js';
 // Constants
 // ============================================================
 const MAX_REPS_PER_LEG   = 5;
-const TOUCH_RADIUS       = 42;   // canvas px — green ball touch zone radius
+// BACKUP 2026-07-07: was `const TOUCH_RADIUS = 42;` — widened tap zone for forgiveness
+// (manager: "couldn't tap the ball despite hand being on it"). Rollback: restore 42.
+const TOUCH_RADIUS       = 64;   // canvas px — green ball touch zone radius
 const RED_BALL_RADIUS    = 22;   // canvas px — red ball visual size
 const GREEN_BALL_RADIUS  = 26;   // canvas px — green ball visual size
 // Green ball sits at REACH_FACTOR × the user's shoulder→fingertip reach.
 // ≤ 1.0 guarantees it is never beyond arm length (manager's requirement). Tune 0.80–0.95 in playtest.
-const REACH_FACTOR       = 0.85;
+// BACKUP 2026-07-07: was `const REACH_FACTOR = 0.85;` — lowered so overhead balls land within
+// natural reach (manager: "balls too high to tap"). Rollback: restore 0.85.
+const REACH_FACTOR       = 0.70;
 const POSE_LOST_MS       = 3000; // ms before pose-lost warning
 const EMA_ALPHA          = 0.30; // landmark smoothing (Policy G)
 
@@ -319,11 +323,15 @@ function _handlePlayPhase(landmarks, ctx, w, h, now, legNum) {
 
   // ---- Green ball positions (dynamic, follow shoulders) ----
   const armPx = armLengthNorm * h * REACH_FACTOR;   // capped to ≤ shoulder→fingertip reach
+  // BACKUP 2026-07-07: top clamp was `Math.max(8, …)` — y=8 pinned the ball against the top edge.
+  // Now clamp to GREEN_BALL_RADIUS + 6 so a clamped ball stays fully on-screen (detection uses the
+  // same value, so it stays consistent). Rollback: restore Math.max(8, …).
+  const GREEN_BALL_TOP_MARGIN = GREEN_BALL_RADIUS + 6;
   const greenBallL = smLShoulder
-    ? { x: smLShoulder.x, y: Math.max(8, smLShoulder.y - armPx) }
+    ? { x: smLShoulder.x, y: Math.max(GREEN_BALL_TOP_MARGIN, smLShoulder.y - armPx) }
     : null;
   const greenBallR = smRShoulder
-    ? { x: smRShoulder.x, y: Math.max(8, smRShoulder.y - armPx) }
+    ? { x: smRShoulder.x, y: Math.max(GREEN_BALL_TOP_MARGIN, smRShoulder.y - armPx) }
     : null;
 
   // ---- Red ball position (fixed from calib) ----
