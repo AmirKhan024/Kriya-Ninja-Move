@@ -110,9 +110,16 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
   let faultClearCount   = 0;
   let waitingForReturn  = false;
   let spawnOut          = { lT1: true, rT1: true, lT2: true, rT2: true };
+  // ADDED 2026-07-07: `repActive` = a rep's targets are live/tappable (audio + visuals in sync).
+  // `needFirstSpawn` spawns rep 0 on the first valid frame so its cue fires like every other rep.
+  let repActive         = false;
+  let needFirstSpawn    = true;
 
   // Signals
   let leanEMA: number | null = null;
+  // ADDED 2026-07-07: user's real "right" direction in raw x (from shoulders). Used to sign the tilt
+  // indicator + lean chart so "positive/right" always means the user's actual right (mirror-safe).
+  let lastUserRightDir = 1;
 
   // Baseline (locked at calibration)
   const base = {
@@ -189,6 +196,12 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       T = _computeTargets(landmarks);
       if (T) {
         lastT = T;
+        // ADDED 2026-07-07: spawn rep 0 on the first valid frame so its "bend to the …" cue + sfxGo
+        // fire in sync with the visuals (was previously never spawned → no first-rep audio).
+        if (needFirstSpawn) {
+          needFirstSpawn = false;
+          _spawnRep(landmarks, T, now);
+        }
         _processFrame(landmarks, T, now, w, h);
       }
     }
@@ -198,14 +211,19 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     if (landmarks) drawSkeleton(landmarks, ctx, w, h);
 
     const renderT = T || lastT;
-    if (renderT) {
+    // ADDED 2026-07-07: only draw the target discs while a rep is active (tappable). During
+    // return-to-centre they're hidden so the user isn't shown targets they can't yet hit, and each
+    // side's targets appear together with its spoken cue.
+    if (renderT && repActive) {
       drawTargetDisc(ctx, renderT.T1.x * w, renderT.T1.y * h, renderT.radius * w, tierDone.T1, 'T1');
       drawTargetDisc(ctx, renderT.T2.x * w, renderT.T2.y * h, renderT.radius * w, tierDone.T2, 'T2');
     }
 
-    // Live lean for indicator
+    // Live lean for indicator. ADDED 2026-07-07: sign by the user's real right so the needle points
+    // toward the side they're actually bending to (matches the corrected target side).
     const leanDeg = (leanEMA ?? 0) * 180 / Math.PI;
-    drawTiltIndicator(ctx, w, h, leanDeg, GAME.LEAN_THRESHOLD_DEG);
+    const displayLean = leanDeg * lastUserRightDir;
+    drawTiltIndicator(ctx, w, h, displayLean, GAME.LEAN_THRESHOLD_DEG);
 
     if (renderT) {
       drawFoldLight(ctx, w, h, renderT.forwardFold);
@@ -216,10 +234,10 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     _renderPops(ctx, now);
 
     // ADDED 2026-07-07: throttled signed-lean sampling for the Movement Over Time chart.
-    const leanDegNow = (leanEMA ?? 0) * 180 / Math.PI;
+    // Signed by the user's real right (displayLean) so the chart's "above 0 = right bend" is correct.
     if (!isPoseLost && now - lastLeanSample >= ANGLE_SAMPLE_MS && leanSeries.length < ANGLE_SAMPLE_MAX) {
       lastLeanSample = now;
-      leanSeries.push({ t: Math.round((now - tStart) / 100) / 10, lean: Math.round(leanDegNow) });
+      leanSeries.push({ t: Math.round((now - tStart) / 100) / 10, lean: Math.round(displayLean) });
     }
 
     // ADDED 2026-07-07: amber correction warnings (priority: pose-lost > fold > stance-rise).
@@ -271,7 +289,15 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     const inHorseStance = hipMid.y > base.lowHipY - GAME.STANCE_RISE_TOL;
 
     const side     = SIDE_ORDER[repIndex];
-    const sideSign = side === 'R' ? +1 : -1;
+    // BACKUP 2026-07-07: was `const sideSign = side === 'R' ? +1 : -1;` (hard-coded raw-x direction).
+    // Reason: MediaPipe labels landmarks by the person's true body side, so a fixed sign put the "R"
+    // target on the user's LEFT for a normal front camera — "bend right" contradicted the real side
+    // (left/right felt mirrored). Derive the user's real right direction in raw x from the shoulders
+    // (rs=right shoulder, ls=left shoulder) so "R" is always the user's actual right, on any device.
+    // Rollback: restore the hard-coded line above.
+    const userRightDir = Math.sign(rs.x - ls.x) || 1;
+    lastUserRightDir = userRightDir;
+    const sideSign = side === 'R' ? userRightDir : -userRightDir;
 
     const radius   = base.shoulderW * GAME.BALL_RADIUS_K;
     const outX     = base.shoulderW * GAME.SIDE_OUT_K;
@@ -320,7 +346,9 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
         faultClearCount = 0;
         popEffects.push({ x: T.T1.x * w, y: T.T1.y * h, startTime: now, color: '#FF4D6A', label: 'FOLD' });
         sfxRed();
-        speak('Bend sideways, not forward!');
+        // BACKUP 2026-07-07: removed `speak('Bend sideways, not forward!')` — spoken compensations
+        // queued up and played late, burying the direction cues. The amber banner already shows this
+        // live (driven by forwardFold). Kept sfxRed. Rollback: restore the speak() call.
       } else if (!T.inHorseStance) {
         redBusts++;
         stanceRiseFaults++;
@@ -329,7 +357,8 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
         faultClearCount = 0;
         popEffects.push({ x: T.hipMid.x * w, y: T.hipMid.y * h, startTime: now, color: '#FF4D6A', label: 'RISE' });
         sfxRed();
-        speak('Stay low — keep your stance!');
+        // BACKUP 2026-07-07: removed `speak('Stay low — keep your stance!')` — shown live via the
+        // amber banner (driven by inHorseStance); the speech desynced. Kept sfxRed. Rollback: restore.
       }
     } else {
       // Re-arm after clean frames
@@ -345,8 +374,12 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     }
 
     // ── Green tier reach ──
+    // BACKUP 2026-07-07: side check was `Math.sign(leanEMA) === (T.side === 'R' ? 1 : -1)` (fixed sign).
+    // Now judged by "shoulders displaced toward the target side" using the body-derived T.sideSign, so
+    // it matches the (now-corrected) target placement + spoken cue on any camera. Rollback: restore above.
+    const leanedTowardTarget = Math.sign(T.shoulderMid.x - T.hipMid.x) === T.sideSign;
     const validBend = Math.abs(leanDeg) > GAME.LEAN_THRESHOLD_DEG
-                      && Math.sign(leanEMA ?? 0) === (T.side === 'R' ? 1 : -1)
+                      && leanedTowardTarget
                       && !T.forwardFold
                       && T.inHorseStance;
 
@@ -412,8 +445,11 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       return;
     }
 
-    // Require return-to-centre before next rep
+    // Require return-to-centre before next rep. ADDED 2026-07-07: mark the rep inactive (targets
+    // hidden) and announce the transition once, so audio + visuals stay in sync.
     waitingForReturn = true;
+    repActive        = false;
+    speak('Good — return to the centre.');
   }
 
   // Spawn the current rep's targets
@@ -423,6 +459,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     compArmed       = true;
     faultClearCount = 0;
     spawnT          = now;
+    repActive       = true;   // ADDED 2026-07-07: targets become live/tappable now.
 
     // Record whether each wrist was outside the targets at spawn
     const lWrist = lm[LM.L_WR];
@@ -433,9 +470,10 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     spawnOut.lT2 = !lWrist || dist(lWrist, T.T2) > r;
     spawnOut.rT2 = !rWrist || dist(rWrist, T.T2) > r;
 
+    // ADDED 2026-07-07: announce the side exactly when its targets appear (in sync with the visuals).
     const side = SIDE_ORDER[repIndex];
     sfxGo();
-    speak('Bend to the ' + (side === 'R' ? 'right' : 'left') + '!');
+    speak('Bend to the ' + (side === 'R' ? 'right' : 'left') + '!', 'high');
   }
 
   // ============================================================
@@ -548,6 +586,9 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       waitingForReturn  = false;
       spawnT            = performance.now();
       spawnOut          = { lT1: true, rT1: true, lT2: true, rT2: true };
+      // ADDED 2026-07-07: rep 0 spawns on the first valid frame (see _onFrame).
+      repActive         = false;
+      needFirstSpawn    = true;
 
       leanEMA           = null;
       isPoseLost        = false;
@@ -562,7 +603,10 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       lastWarning        = '';
       callbacks.onWarning('');
 
-      speak('Go! Lean to the ' + SIDE_ORDER[0] + ' side to reach the targets. Stay low!', 'high');
+      // BACKUP 2026-07-07: was `speak('Go! Lean to the ' + SIDE_ORDER[0] + ' side ...')` — that spoke
+      // the bare letter "R". Now a neutral start line; the actual side is announced by _spawnRep when
+      // rep 0's targets appear (in sync). Rollback: restore the old line.
+      speak('Get ready — bend to alternating sides. Stay low!', 'high');
       callbacks.startDetectionLoop(_onFrame);
     },
 
