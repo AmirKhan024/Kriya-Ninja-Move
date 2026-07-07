@@ -200,6 +200,20 @@ export function GameLayer({ age, onComplete }: GameLayerProps) {
 
         const canvas = canvasRef.current;
         if (canvas) { canvas.width = video.videoWidth; canvas.height = video.videoHeight; }
+        // ADDED 2026-07-07: one-time display diagnostics so mobile/laptop layout issues are
+        // debuggable from the console (manager reported "balls too high" / "can't tap").
+        // Reason: lets us compare canvas bitmap size vs on-screen display size + DPR to spot
+        // overlay/video mismatch. Rollback: delete this block.
+        if (canvas) {
+          const rect = canvas.getBoundingClientRect();
+          console.log('[Flamingo][DISPLAY] camera + canvas sizing | ' + JSON.stringify({
+            videoWH: [video.videoWidth, video.videoHeight],
+            canvasBitmapWH: [canvas.width, canvas.height],
+            canvasDisplayWH: [Math.round(rect.width), Math.round(rect.height)],
+            devicePixelRatio: window.devicePixelRatio,
+            windowWH: [window.innerWidth, window.innerHeight],
+          }));
+        }
         if (!alive) return;
 
         setCalibUI(p => ({ ...p, message: 'Loading pose model…' }));
@@ -251,7 +265,12 @@ export function GameLayer({ age, onComplete }: GameLayerProps) {
   const liftProgress = showLiftLeg2 ? liftLeg2UI.progress : calibUI.progress;
 
   return (
-    <div className="relative w-full bg-black overflow-hidden" style={{ height: '100dvh' }}>
+    // BACKUP 2026-07-07: was `<div className="relative w-full bg-black overflow-hidden" style={{ height: '100dvh' }}>`
+    // Reason: full-width landscape stage on laptop left no vertical room for overhead green balls +
+    // ankle red ball (manager: "horizontal screen arrangement not accommodating red and green balls").
+    // Now this is an outer full-viewport black box that CENTERS a portrait camera stage (below).
+    // Rollback: restore the single div above and un-nest the stage wrapper.
+    <div className="relative w-full flex items-center justify-center bg-black overflow-hidden" style={{ height: '100dvh' }}>
 
       {cameraError && (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0A0E17] z-50 gap-5 px-6">
@@ -264,12 +283,24 @@ export function GameLayer({ age, onComplete }: GameLayerProps) {
         </div>
       )}
 
+      {/* ADDED 2026-07-07: portrait camera "stage" — a centered 9:16 column so the overhead green
+          balls AND the ankle red ball both fit on laptops and phones. `min(100vw, 56.25dvh)` keeps
+          it full-width on phones and a centered column (black letterbox sides) on wide laptops.
+          Video, canvas, and all overlays live inside the stage so they stay aligned to the camera.
+          Rollback: remove this wrapper div (and its matching </div>) and the children become
+          direct children of the root again. */}
+      <div className="relative overflow-hidden bg-black" style={{ height: '100dvh', width: 'min(100vw, 56.25dvh)' }}>
+
       {/* Video + canvas with CSS scaleX(-1) mirror */}
       <video ref={videoRef} autoPlay playsInline muted
         className="absolute inset-0 w-full h-full object-cover"
         style={{ transform: 'scaleX(-1)' }} />
+      {/* BACKUP 2026-07-07: canvas className was `absolute inset-0 w-full h-full pointer-events-none`
+          (no object-fit) — the 1280x720 bitmap stretched to the box while the video used object-cover,
+          so the drawn skeleton/balls did NOT sit on the video body (manager: "hand on ball but no tap").
+          Adding object-cover makes the canvas crop/scale identically to the video. Rollback: drop object-cover. */}
       <canvas ref={canvasRef}
-        className="absolute inset-0 w-full h-full pointer-events-none"
+        className="absolute inset-0 w-full h-full object-cover pointer-events-none"
         style={{ transform: 'scaleX(-1)' }} />
 
       {/* ── Calibration overlay ── */}
@@ -392,6 +423,7 @@ export function GameLayer({ age, onComplete }: GameLayerProps) {
           Get back in frame!
         </div>
       )}
+      </div>{/* ADDED 2026-07-07: closes the portrait camera stage wrapper */}
     </div>
   );
 }
