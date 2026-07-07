@@ -1,12 +1,16 @@
 'use client';
 
 /**
- * GameShell — 5-layer orchestrator for all Kriya Move games.
- * Mirrors Kriya V3 GameShell architecture:
- *   age_gender → instructions → playing → complete (inline report)
+ * GameShell — layer orchestrator for all Kriya Move games.
+ * Mirrors Kriya V3 GameShell starting-step flow (v5 UX):
+ *   age_gender → basic_info → instructions → (detailed_instructions) → playing → complete (inline report)
  *
  * Game-agnostic: resolves GameLayer and ReportView from GAME_COMPONENTS
  * registry keyed by config.id. No hard-coded per-game imports.
+ *
+ * NOTE: Ninja has NO separate calibration layer — each game's GameLayer runs
+ * its own init → loading → calib → playing internally. So every "start" CTA
+ * on the instruction screens advances straight to the `playing` layer.
  *
  * The shell does NOT make session API calls — it drives the Zustand store
  * directly and renders the appropriate layer for each state.
@@ -16,7 +20,10 @@ import React from 'react';
 import { useGameStore, type PlayerProfile, type GameResult } from '@/lib/game/use-game-store';
 import type { GameConfig } from '@/config/games/types';
 import { AgeGenderLayer } from './age-gender-layer';
+import { BasicInfoLayer } from './basic-info-layer';
 import { InstructionsLayer } from './instructions-layer';
+import { InstructionsLayerV2 } from './instructions-layer-v2';
+import { DetailedInstructionsLayer } from './detailed-instructions-layer';
 import { GAME_COMPONENTS } from './registry';
 
 interface GameShellProps {
@@ -29,7 +36,7 @@ export function GameShell({ config }: GameShellProps) {
     playerProfile,
     gameResult,
     startGame,
-    nextLayer,
+    goToLayer,
     setPlayerProfile,
     setGameResult,
     reset,
@@ -46,7 +53,7 @@ export function GameShell({ config }: GameShellProps) {
   const components = GAME_COMPONENTS[config.id];
   const { GameLayer, ReportView } = components ?? {};
 
-  // ── Layer: age/gender collection ─────────────────────────────────────────
+  // ── Layer 1: age/gender collection ─────────────────────────────────────────
   if (currentLayer === 'age_gender') {
     return (
       <div className="min-h-screen bg-[#0A0E17]">
@@ -54,29 +61,75 @@ export function GameShell({ config }: GameShellProps) {
           gameName={config.name}
           onSubmit={(profile: PlayerProfile) => {
             setPlayerProfile(profile);
-            nextLayer();
+            goToLayer(config.basicInfo ? 'basic_info' : 'instructions');
           }}
         />
       </div>
     );
   }
 
-  // ── Layer: instructions ───────────────────────────────────────────────────
+  // ── Layer 2a: basic info (v5 intro) ─────────────────────────────────────────
+  if (currentLayer === 'basic_info' && config.basicInfo) {
+    return (
+      <div className="min-h-screen bg-[#0A0E17]">
+        <BasicInfoLayer
+          info={config.basicInfo}
+          gameName={config.name}
+          onContinue={() => goToLayer('instructions')}
+          onBack={() => goToLayer('age_gender')}
+        />
+      </div>
+    );
+  }
+
+  // ── Layer 2b: instructions ───────────────────────────────────────────────────
+  // v5 UX: if the config provides `swipeSlides`, use the image-first carousel
+  // (InstructionsLayerV2). Otherwise fall back to the legacy text list so games
+  // that haven't been migrated keep working.
   if (currentLayer === 'instructions' || currentLayer === 'basic_info') {
+    if (config.swipeSlides && config.swipeSlides.length > 0) {
+      return (
+        <div className="min-h-screen bg-[#0A0E17]">
+          <InstructionsLayerV2
+            slides={config.swipeSlides}
+            gameName={config.name}
+            hasDetailedInstructions={Boolean(config.detailedInstructions)}
+            onStartCalibration={() => goToLayer('playing')}
+            onOpenDetailed={() => goToLayer('detailed_instructions')}
+            onBack={() => goToLayer(config.basicInfo ? 'basic_info' : 'age_gender')}
+          />
+        </div>
+      );
+    }
+
+    // Legacy fallback — text list for games without v5 content
     return (
       <div className="min-h-screen bg-[#0A0E17]">
         <InstructionsLayer
           gameName={config.name}
           slides={config.instructions}
           detailedInstructions={config.detailedInstructions}
-          onComplete={() => nextLayer()}
-          onBack={undefined}
+          onComplete={() => goToLayer('playing')}
+          onBack={() => goToLayer(config.basicInfo ? 'basic_info' : 'age_gender')}
         />
       </div>
     );
   }
 
-  // ── Layer: playing (calibration + activity) ───────────────────────────────
+  // ── Layer 2c: detailed instructions (opt-in) ─────────────────────────────────
+  if (currentLayer === 'detailed_instructions' && config.detailedInstructions) {
+    return (
+      <div className="min-h-screen bg-[#0A0E17]">
+        <DetailedInstructionsLayer
+          content={config.detailedInstructions}
+          onUnderstand={() => goToLayer('playing')}
+          onBack={() => goToLayer('instructions')}
+        />
+      </div>
+    );
+  }
+
+  // ── Layer 3: playing (calibration + activity, handled inside GameLayer) ─────
   if (currentLayer === 'playing' || currentLayer === 'calibration') {
     const profile = playerProfile ?? { age: 35, gender: 'other' as const };
 
@@ -99,7 +152,7 @@ export function GameShell({ config }: GameShellProps) {
     );
   }
 
-  // ── Layer: complete / report ──────────────────────────────────────────────
+  // ── Layer 4: complete / report ───────────────────────────────────────────────
   if (currentLayer === 'complete' || currentLayer === 'report') {
     const profile = playerProfile ?? { age: 35, gender: 'other' as const };
     const rawData = gameResult?.rawData;
@@ -135,7 +188,7 @@ export function GameShell({ config }: GameShellProps) {
     );
   }
 
-  // ── Fallback: idle or unknown ─────────────────────────────────────────────
+  // ── Fallback: idle or unknown ─────────────────────────────────────────────────
   return (
     <div className="min-h-screen bg-[#0A0E17] flex items-center justify-center">
       <div className="space-y-3 text-center">

@@ -112,3 +112,12 @@ input[type='range']::-webkit-slider-runnable-track {
     min-height: auto !important;
   }
 }
+
+/* Hide all scrollbars globally — content still scrollable (Kriya V3 parity) */
+* {
+  -ms-overflow-style: none;   /* IE / Edge */
+  scrollbar-width: none;      /* Firefox */
+}
+*::-webkit-scrollbar {
+  display: none;              /* Chrome / Safari / Opera */
+}
