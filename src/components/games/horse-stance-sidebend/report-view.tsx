@@ -12,7 +12,7 @@
  * Play Again button) lives in git history. Rollback: restore the prior report-view.tsx.
  */
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { RotateCcw, Home, ArrowRight, AlertTriangle, Check } from 'lucide-react';
 import { computeCDE } from '@/games/horse-stance-sidebend/scoring';
@@ -99,6 +99,24 @@ export function ReportView({ rawData: rawDataRec, profile, onPlayAgain }: Report
   const ageDiff     = scores.musculage - profile.age;
   const { hex }     = band(ageDiff);
   const durationSec = Math.round(rawData.elapsed || 0);
+
+  // ADDED 2026-07-07: log a full summary when the report mounts, so the key results are in the console
+  // at the report screen (the game→report transition doesn't reload, so the game-layer logs are still
+  // there too). Filter the console by "HorseStance" to see this game only. Rollback: delete this effect.
+  useEffect(() => {
+    console.log('[HorseStance][REPORT] summary | ' + JSON.stringify({
+      age: profile.age,
+      musculage: scores.musculage,
+      displayScore: scores.displayScore,
+      greenBusts: rawData.greenBusts, redBusts: rawData.redBusts, misses: rawData.misses,
+      leftBends: rawData.leftBends, rightBends: rawData.rightBends,
+      peakLeanL: rawData.peakLeanL, peakLeanR: rawData.peakLeanR,
+      leanAsymmetry: rawData.leanAsymmetry,
+      foldFaults: rawData.foldFaults, stanceRiseFaults: rawData.stanceRiseFaults,
+      elapsed: rawData.elapsed,
+      leanSeriesLen: rawData.leanSeries?.length ?? 0,
+    }));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const series      = rawData.leanSeries ?? [];
   const asymPct     = Math.round((rawData.leanAsymmetry ?? 0) * 100);
 

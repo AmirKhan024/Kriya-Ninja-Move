@@ -191,6 +191,18 @@ export function GameLayer({ onComplete }: GameLayerProps) {
 
         const canvas = canvasRef.current;
         if (canvas) { canvas.width = video.videoWidth; canvas.height = video.videoHeight; }
+        // ADDED 2026-07-07: one-time display diagnostics so overlay/scaling issues are debuggable from
+        // the console after a session. Rollback: delete this block.
+        if (canvas) {
+          const rect = canvas.getBoundingClientRect();
+          console.log('[HorseStance][DISPLAY] camera + canvas sizing | ' + JSON.stringify({
+            videoWH: [video.videoWidth, video.videoHeight],
+            canvasBitmapWH: [canvas.width, canvas.height],
+            canvasDisplayWH: [Math.round(rect.width), Math.round(rect.height)],
+            devicePixelRatio: window.devicePixelRatio,
+            windowWH: [window.innerWidth, window.innerHeight],
+          }));
+        }
         if (!alive) return;
 
         setCalibUI(p => ({ ...p, message: 'Loading pose model…' }));

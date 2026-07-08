@@ -33,14 +33,18 @@ const GAME = {
   TIERS_PER_BEND:     2,
   DURATION_S:         90,
   BALL_RADIUS_K:      0.55,
-  SIDE_OUT_K:         1.3,
-  // BACKUP 2026-07-07: was HIT_K: 1.15 — widened the reach zone for smoother pops (manager:
-  // "balls not popping smoothly"). The clinical validBend gate is unchanged. Rollback: restore 1.15.
-  HIT_K:              1.4,
+  // BACKUP 2026-07-08: was SIDE_OUT_K: 1.3 — trimmed so targets sit a touch closer to the body's
+  // side (playtest logs showed targets hard to reach laterally). Rollback: restore 1.3.
+  SIDE_OUT_K:         1.15,
+  // BACKUP 2026-07-07: was HIT_K: 1.15 → 1.4 (smoother pops). BACKUP 2026-07-08: 1.4 → 1.5 —
+  // playtest showed even T1 was marginal; widened the reach zone a bit more. Rollback: restore 1.4.
+  HIT_K:              1.5,
   LEAN_THRESHOLD_DEG: 14,
   FOLD_RATIO:         0.80,
   STANCE_RISE_TOL:    0.05,
-  REP_WINDOW_MS:      4000,
+  // BACKUP 2026-07-08: was REP_WINDOW_MS: 4000 — a bit more time per rep to reach both tiers
+  // (playtest: reps expired before the deep reach). Rollback: restore 4000.
+  REP_WINDOW_MS:      5000,
   FAULT_CLEAR_FRAMES: 8,
   PTS_T1:             4,
   PTS_T2:             6,
@@ -51,6 +55,10 @@ const GAME = {
 
 const MAX_GREEN  = 12;
 const SIDE_ORDER = ['R', 'L', 'R', 'L', 'R', 'L'];
+// ADDED 2026-07-08: the two tiers sit this far BELOW the calibration hip (fraction of frame height).
+// Stable + on-screen (locked at spawn). T2 is the deeper reach. Tune in playtest.
+const TIER1_DROP = 0.10;
+const TIER2_DROP = 0.20;
 const SIGN       = 1;  // flip to -1 if lean sign inverted on device
 
 const POSE_LOST_MS = 3000;
@@ -65,6 +73,22 @@ const ema   = (val: number, prev: number | null, alpha: number): number =>
   prev === null ? val : alpha * val + (1 - alpha) * prev;
 const midpt = (a: NormalizedLandmark, b: NormalizedLandmark): { x: number; y: number } =>
   ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+// ADDED 2026-07-07: lightweight console logging so the user can review logs AFTER playing (from the
+// report screen — logs persist since game→report is a same-page React transition, no reload).
+// Throttled per-category (~1 line / throttleMs) so it doesn't flood. Format: `[HorseStance][CAT] msg | {data}`.
+// Rollback: delete this helper + its call sites.
+const _dbgLast: Record<string, number> = {};
+function dbg(category: string, message: string, data?: unknown, throttleMs = 500): void {
+  const now = (typeof performance !== 'undefined' ? performance.now() : 0);
+  if (throttleMs > 0) {
+    const last = _dbgLast[category] ?? -Infinity;
+    if (now - last < throttleMs) return;
+    _dbgLast[category] = now;
+  }
+  const suffix = data !== undefined ? ' | ' + JSON.stringify(data) : '';
+  console.log('[HorseStance][' + category + '] ' + message + suffix);
+}
 
 // ============================================================
 // Public interfaces
@@ -109,11 +133,19 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
   let compArmed         = true;
   let faultClearCount   = 0;
   let waitingForReturn  = false;
-  let spawnOut          = { lT1: true, rT1: true, lT2: true, rT2: true };
+  // BACKUP 2026-07-08: removed `spawnOut` anti-cheat ({lT1,rT1,lT2,rT2}). Reason: it disabled the
+  // hand that was already near a target at spawn — but the near-side targets appear right where that
+  // hand hangs, so the correct hand was permanently disabled and real touches didn't count (playtest:
+  // distT<hitR yet no HIT). validBend (lean > threshold toward the side) already prevents resting-cheat.
+  // Rollback: restore the spawnOut state + its checks in _spawnRep/_processFrame.
   // ADDED 2026-07-07: `repActive` = a rep's targets are live/tappable (audio + visuals in sync).
   // `needFirstSpawn` spawns rep 0 on the first valid frame so its cue fires like every other rep.
   let repActive         = false;
   let needFirstSpawn    = true;
+  // ADDED 2026-07-08: target positions are LOCKED at spawn (stable + on-screen) and reused all rep,
+  // instead of recomputed live from knee/ankle (which drifted off-screen, y>1). See _computeLockedTargets.
+  let lockedT1: { x: number; y: number } | null = null;
+  let lockedT2: { x: number; y: number } | null = null;
 
   // Signals
   let leanEMA: number | null = null;
@@ -258,6 +290,37 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       : SIDE_ORDER[repIndex] === 'R' ? 'BEND TO THE RIGHT →'
       : '← BEND TO THE LEFT';
 
+    // ADDED 2026-07-07: throttled per-frame diagnostics — the key log for reviewing mirror / tapping /
+    // scoring issues after a session. Shows lean, side, the valid-bend sub-checks, and how close each
+    // wrist is to each target vs the hit radius.
+    if (renderT && landmarks) {
+      const lWrist = landmarks[LM.L_WR], rWrist = landmarks[LM.R_WR];
+      const hitR = renderT.radius * GAME.HIT_K;
+      const nd = (t: { x: number; y: number }): number | null => {
+        const cand = [lWrist, rWrist].filter(Boolean) as NormalizedLandmark[];
+        if (cand.length === 0) return null;
+        return Math.round(Math.min(...cand.map(p => dist(p, t))) * 1000) / 1000;
+      };
+      const leanedTowardTarget = Math.sign(renderT.shoulderMid.x - renderT.hipMid.x) === renderT.sideSign;
+      dbg('FRAME', 'tick', {
+        rep: repIndex,
+        side: renderT.side,
+        userRightDir: lastUserRightDir,
+        sideSign: renderT.sideSign,
+        leanDeg: Math.round(leanDeg * 10) / 10,
+        displayLean: Math.round(displayLean * 10) / 10,
+        leanedTowardTarget,
+        forwardFold: renderT.forwardFold,
+        inHorseStance: renderT.inHorseStance,
+        distT1: nd(renderT.T1),
+        distT2: nd(renderT.T2),
+        hitR: Math.round(hitR * 1000) / 1000,
+        repActive,
+        waitingForReturn,
+        poseLost: isPoseLost,
+      });
+    }
+
     _updateHUD(remain);
   }
 
@@ -275,15 +338,21 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
 
     const shoulderMid = midpt(ls, rs);
     const hipMid      = midpt(lh, rh);
-    const kneeMid     = midpt(lk, rk);
 
     // Lean angle (signed: positive = user's right in raw space)
     const leanAngle = Math.atan2(shoulderMid.x - hipMid.x, hipMid.y - shoulderMid.y) * SIGN;
     leanEMA = ema(leanAngle, leanEMA, GAME.EMA_LEAN);
 
-    // Forward-fold gate: torso foreshortens when pitching toward camera
-    const liveTorso   = dist(shoulderMid, hipMid);
-    const forwardFold = liveTorso < base.torso * GAME.FOLD_RATIO;
+    // Forward-fold gate: torso foreshortens when pitching toward camera.
+    // BACKUP 2026-07-08: was `const forwardFold = liveTorso < base.torso * GAME.FOLD_RATIO;`
+    // Reason: a deep LATERAL side-bend also foreshortens the 2D torso, so it false-flagged FOLD at
+    // large lean (playtest: 8 fold faults at −28°/−30°/−52°) — penalizing the exact motion the game
+    // asks for. Only flag a fold when the torso is short AND lateral lean is small (a real forward
+    // slouch), so deep side bends are not penalized. Rollback: restore the single-condition line.
+    const liveTorso    = dist(shoulderMid, hipMid);
+    const leanDegLocal = (leanEMA ?? 0) * 180 / Math.PI;
+    const forwardFold  = (liveTorso < base.torso * GAME.FOLD_RATIO)
+                         && Math.abs(leanDegLocal) < GAME.LEAN_THRESHOLD_DEG;
 
     // Stance-low gate: hips still below baseline
     const inHorseStance = hipMid.y > base.lowHipY - GAME.STANCE_RISE_TOL;
@@ -301,12 +370,13 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
 
     const radius   = base.shoulderW * GAME.BALL_RADIUS_K;
     const outX     = base.shoulderW * GAME.SIDE_OUT_K;
-    const hipY     = hipMid.y;
-    const kneeY    = kneeMid.y;
-    const ankleY   = Math.max(la.y, ra.y);
 
-    const T1 = { x: hipMid.x + sideSign * outX,       y: (hipY + kneeY) / 2 };
-    const T2 = { x: hipMid.x + sideSign * outX * 1.1, y: (kneeY + ankleY) / 2 };
+    // BACKUP 2026-07-08: targets used to be recomputed live from knee/ankle every frame and drifted
+    // OFF-SCREEN (y>1 in playtest). Now they are LOCKED at spawn (see _spawnRep) and reused for the
+    // whole rep. Here we just return those locked positions; before the first spawn we use a stable
+    // provisional position anchored on the calibration hip. Rollback: restore the live thigh-based T1/T2.
+    const T1 = lockedT1 ?? { x: hipMid.x + sideSign * outX,        y: Math.min(0.88, base.lowHipY + TIER1_DROP) };
+    const T2 = lockedT2 ?? { x: hipMid.x + sideSign * outX * 1.05, y: Math.min(0.94, base.lowHipY + TIER2_DROP) };
 
     return { T1, T2, radius, forwardFold, inHorseStance, shoulderMid, hipMid, side, sideSign };
   }
@@ -346,6 +416,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
         faultClearCount = 0;
         popEffects.push({ x: T.T1.x * w, y: T.T1.y * h, startTime: now, color: '#FF4D6A', label: 'FOLD' });
         sfxRed();
+        dbg('COMP', 'forward-fold fault', { rep: repIndex, redBusts, foldFaults }, 0);
         // BACKUP 2026-07-07: removed `speak('Bend sideways, not forward!')` — spoken compensations
         // queued up and played late, burying the direction cues. The amber banner already shows this
         // live (driven by forwardFold). Kept sfxRed. Rollback: restore the speak() call.
@@ -357,6 +428,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
         faultClearCount = 0;
         popEffects.push({ x: T.hipMid.x * w, y: T.hipMid.y * h, startTime: now, color: '#FF4D6A', label: 'RISE' });
         sfxRed();
+        dbg('COMP', 'stance-rise fault', { rep: repIndex, redBusts, stanceRiseFaults }, 0);
         // BACKUP 2026-07-07: removed `speak('Stay low — keep your stance!')` — shown live via the
         // amber banner (driven by inHorseStance); the speech desynced. Kept sfxRed. Rollback: restore.
       }
@@ -384,8 +456,8 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
                       && T.inHorseStance;
 
     const tiers = [
-      { key: 'T1' as const, pos: T.T1, pts: GAME.PTS_T1, outL: spawnOut.lT1, outR: spawnOut.rT1 },
-      { key: 'T2' as const, pos: T.T2, pts: GAME.PTS_T2, outL: spawnOut.lT2, outR: spawnOut.rT2 },
+      { key: 'T1' as const, pos: T.T1, pts: GAME.PTS_T1 },
+      { key: 'T2' as const, pos: T.T2, pts: GAME.PTS_T2 },
     ];
 
     for (const tier of tiers) {
@@ -393,9 +465,11 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       if (tierDone[tier.key]) continue;
 
       const r       = T.radius * GAME.HIT_K;
-      const lReach  = dist(lWrist, tier.pos) < r && tier.outL;
-      const rReach  = dist(rWrist, tier.pos) < r && tier.outR;
-      const handReached = lReach || rReach;
+      // BACKUP 2026-07-08: was `dist(lWrist,pos)<r && tier.outL` (and rWrist/outR) — the spawnOut gate
+      // disabled the hand that started near the target, so real touches didn't count. Now: EITHER wrist
+      // within the reach zone counts (validBend below still requires a genuine side bend). Rollback:
+      // restore the `&& tier.outL/outR` conditions.
+      const handReached = dist(lWrist, tier.pos) < r || dist(rWrist, tier.pos) < r;
 
       if (handReached && validBend) {
         tierDone[tier.key] = true;
@@ -414,6 +488,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
         const py = tier.pos.y * h;
         popEffects.push({ x: px, y: py, startTime: now, color: '#22C55E', label: '+' + tier.pts });
         sfxGreen(tier.key);
+        dbg('HIT', 'tier reached', { rep: repIndex, tier: tier.key, side: T.side, greenBusts, hudScore }, 0);
 
         if (tier.key === 'T2') {
           _advanceRep(now);
@@ -437,6 +512,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
   // ============================================================
   function _advanceRep(now: number): void {
     void now;
+    dbg('REP', 'rep resolved', { rep: repIndex, tierDone, greenBusts, misses }, 0);
     repResolved = true;
     repIndex++;
 
@@ -454,6 +530,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
 
   // Spawn the current rep's targets
   function _spawnRep(lm: NormalizedLandmark[], T: TargetData, now: number): void {
+    void lm;
     repResolved     = false;
     tierDone        = { T1: false, T2: false };
     compArmed       = true;
@@ -461,17 +538,20 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     spawnT          = now;
     repActive       = true;   // ADDED 2026-07-07: targets become live/tappable now.
 
-    // Record whether each wrist was outside the targets at spawn
-    const lWrist = lm[LM.L_WR];
-    const rWrist = lm[LM.R_WR];
-    const r = T.radius * GAME.HIT_K;
-    spawnOut.lT1 = !lWrist || dist(lWrist, T.T1) > r;
-    spawnOut.rT1 = !rWrist || dist(rWrist, T.T1) > r;
-    spawnOut.lT2 = !lWrist || dist(lWrist, T.T2) > r;
-    spawnOut.rT2 = !rWrist || dist(rWrist, T.T2) > r;
+    // ADDED 2026-07-08: LOCK the two target positions for this whole rep, anchored on the calibration
+    // hip Y (stable, so they can't drift below the frame like the old live knee/ankle version) and the
+    // live hip X (so they stay centred on the user). Reused for draw + hit detection until the next rep.
+    const outX = base.shoulderW * GAME.SIDE_OUT_K;
+    lockedT1 = { x: T.hipMid.x + T.sideSign * outX,        y: Math.min(0.88, base.lowHipY + TIER1_DROP) };
+    lockedT2 = { x: T.hipMid.x + T.sideSign * outX * 1.05, y: Math.min(0.94, base.lowHipY + TIER2_DROP) };
 
     // ADDED 2026-07-07: announce the side exactly when its targets appear (in sync with the visuals).
     const side = SIDE_ORDER[repIndex];
+    dbg('SPAWN', 'rep targets live', {
+      rep: repIndex, side, userRightDir: lastUserRightDir, sideSign: T.sideSign,
+      T1: { x: Math.round(lockedT1.x * 1000) / 1000, y: Math.round(lockedT1.y * 1000) / 1000 },
+      T2: { x: Math.round(lockedT2.x * 1000) / 1000, y: Math.round(lockedT2.y * 1000) / 1000 },
+    }, 0);
     sfxGo();
     speak('Bend to the ' + (side === 'R' ? 'right' : 'left') + '!', 'high');
   }
@@ -551,6 +631,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       leanSeries:       leanSeries.slice(),
     };
 
+    dbg('END', 'game complete', rawData as unknown as Record<string, unknown>, 0);
     speak('Well done! Your side-bend results are ready.');
     callbacks.onComplete(rawData);
   }
@@ -585,10 +666,12 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       faultClearCount   = 0;
       waitingForReturn  = false;
       spawnT            = performance.now();
-      spawnOut          = { lT1: true, rT1: true, lT2: true, rT2: true };
       // ADDED 2026-07-07: rep 0 spawns on the first valid frame (see _onFrame).
+      // ADDED 2026-07-08: locked targets reset (spawnOut anti-cheat state removed).
       repActive         = false;
       needFirstSpawn    = true;
+      lockedT1          = null;
+      lockedT2          = null;
 
       leanEMA           = null;
       isPoseLost        = false;
@@ -603,6 +686,10 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       lastWarning        = '';
       callbacks.onWarning('');
 
+      dbg('CALIB', 'game started', {
+        baseShoulderW: base.shoulderW, baseTorso: base.torso, baseLowHipY: base.lowHipY,
+        sideOrder: SIDE_ORDER, reps: GAME.REPS, hitK: GAME.HIT_K, leanThreshold: GAME.LEAN_THRESHOLD_DEG,
+      }, 0);
       // BACKUP 2026-07-07: was `speak('Go! Lean to the ' + SIDE_ORDER[0] + ' side ...')` — that spoke
       // the bare letter "R". Now a neutral start line; the actual side is announced by _spawnRep when
       // rep 0's targets appear (in sync). Rollback: restore the old line.
