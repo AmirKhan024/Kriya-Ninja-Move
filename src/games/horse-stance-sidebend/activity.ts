@@ -55,6 +55,10 @@ const GAME = {
 
 const MAX_GREEN  = 12;
 const SIDE_ORDER = ['R', 'L', 'R', 'L', 'R', 'L'];
+// ADDED 2026-07-08: the two tiers sit this far BELOW the calibration hip (fraction of frame height).
+// Stable + on-screen (locked at spawn). T2 is the deeper reach. Tune in playtest.
+const TIER1_DROP = 0.10;
+const TIER2_DROP = 0.20;
 const SIGN       = 1;  // flip to -1 if lean sign inverted on device
 
 const POSE_LOST_MS = 3000;
@@ -129,11 +133,19 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
   let compArmed         = true;
   let faultClearCount   = 0;
   let waitingForReturn  = false;
-  let spawnOut          = { lT1: true, rT1: true, lT2: true, rT2: true };
+  // BACKUP 2026-07-08: removed `spawnOut` anti-cheat ({lT1,rT1,lT2,rT2}). Reason: it disabled the
+  // hand that was already near a target at spawn — but the near-side targets appear right where that
+  // hand hangs, so the correct hand was permanently disabled and real touches didn't count (playtest:
+  // distT<hitR yet no HIT). validBend (lean > threshold toward the side) already prevents resting-cheat.
+  // Rollback: restore the spawnOut state + its checks in _spawnRep/_processFrame.
   // ADDED 2026-07-07: `repActive` = a rep's targets are live/tappable (audio + visuals in sync).
   // `needFirstSpawn` spawns rep 0 on the first valid frame so its cue fires like every other rep.
   let repActive         = false;
   let needFirstSpawn    = true;
+  // ADDED 2026-07-08: target positions are LOCKED at spawn (stable + on-screen) and reused all rep,
+  // instead of recomputed live from knee/ankle (which drifted off-screen, y>1). See _computeLockedTargets.
+  let lockedT1: { x: number; y: number } | null = null;
+  let lockedT2: { x: number; y: number } | null = null;
 
   // Signals
   let leanEMA: number | null = null;
@@ -326,7 +338,6 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
 
     const shoulderMid = midpt(ls, rs);
     const hipMid      = midpt(lh, rh);
-    const kneeMid     = midpt(lk, rk);
 
     // Lean angle (signed: positive = user's right in raw space)
     const leanAngle = Math.atan2(shoulderMid.x - hipMid.x, hipMid.y - shoulderMid.y) * SIGN;
@@ -359,18 +370,13 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
 
     const radius   = base.shoulderW * GAME.BALL_RADIUS_K;
     const outX     = base.shoulderW * GAME.SIDE_OUT_K;
-    const hipY     = hipMid.y;
-    const kneeY    = kneeMid.y;
-    const ankleY   = Math.max(la.y, ra.y);
 
-    // BACKUP 2026-07-08: was `T1.y = (hipY+kneeY)/2` and `T2.y = (kneeY+ankleY)/2` (shin/ankle) — the
-    // hand can't reach the lower tier via a side bend, so T2 was hit 0× in playtest (greenBusts 2/12).
-    // Place both tiers on the thigh (above the knee) where the hand actually travels; T2 is the deeper
-    // reach. `ankleY` no longer used for tier Y. Rollback: restore the two lines above.
-    const thigh = kneeY - hipY;
-    const T1 = { x: hipMid.x + sideSign * outX,       y: hipY + 0.35 * thigh };
-    const T2 = { x: hipMid.x + sideSign * outX * 1.1, y: hipY + 0.75 * thigh };
-    void ankleY;
+    // BACKUP 2026-07-08: targets used to be recomputed live from knee/ankle every frame and drifted
+    // OFF-SCREEN (y>1 in playtest). Now they are LOCKED at spawn (see _spawnRep) and reused for the
+    // whole rep. Here we just return those locked positions; before the first spawn we use a stable
+    // provisional position anchored on the calibration hip. Rollback: restore the live thigh-based T1/T2.
+    const T1 = lockedT1 ?? { x: hipMid.x + sideSign * outX,        y: Math.min(0.88, base.lowHipY + TIER1_DROP) };
+    const T2 = lockedT2 ?? { x: hipMid.x + sideSign * outX * 1.05, y: Math.min(0.94, base.lowHipY + TIER2_DROP) };
 
     return { T1, T2, radius, forwardFold, inHorseStance, shoulderMid, hipMid, side, sideSign };
   }
@@ -450,8 +456,8 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
                       && T.inHorseStance;
 
     const tiers = [
-      { key: 'T1' as const, pos: T.T1, pts: GAME.PTS_T1, outL: spawnOut.lT1, outR: spawnOut.rT1 },
-      { key: 'T2' as const, pos: T.T2, pts: GAME.PTS_T2, outL: spawnOut.lT2, outR: spawnOut.rT2 },
+      { key: 'T1' as const, pos: T.T1, pts: GAME.PTS_T1 },
+      { key: 'T2' as const, pos: T.T2, pts: GAME.PTS_T2 },
     ];
 
     for (const tier of tiers) {
@@ -459,9 +465,11 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       if (tierDone[tier.key]) continue;
 
       const r       = T.radius * GAME.HIT_K;
-      const lReach  = dist(lWrist, tier.pos) < r && tier.outL;
-      const rReach  = dist(rWrist, tier.pos) < r && tier.outR;
-      const handReached = lReach || rReach;
+      // BACKUP 2026-07-08: was `dist(lWrist,pos)<r && tier.outL` (and rWrist/outR) — the spawnOut gate
+      // disabled the hand that started near the target, so real touches didn't count. Now: EITHER wrist
+      // within the reach zone counts (validBend below still requires a genuine side bend). Rollback:
+      // restore the `&& tier.outL/outR` conditions.
+      const handReached = dist(lWrist, tier.pos) < r || dist(rWrist, tier.pos) < r;
 
       if (handReached && validBend) {
         tierDone[tier.key] = true;
@@ -522,6 +530,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
 
   // Spawn the current rep's targets
   function _spawnRep(lm: NormalizedLandmark[], T: TargetData, now: number): void {
+    void lm;
     repResolved     = false;
     tierDone        = { T1: false, T2: false };
     compArmed       = true;
@@ -529,22 +538,19 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     spawnT          = now;
     repActive       = true;   // ADDED 2026-07-07: targets become live/tappable now.
 
-    // Record whether each wrist was outside the targets at spawn
-    const lWrist = lm[LM.L_WR];
-    const rWrist = lm[LM.R_WR];
-    const r = T.radius * GAME.HIT_K;
-    spawnOut.lT1 = !lWrist || dist(lWrist, T.T1) > r;
-    spawnOut.rT1 = !rWrist || dist(rWrist, T.T1) > r;
-    spawnOut.lT2 = !lWrist || dist(lWrist, T.T2) > r;
-    spawnOut.rT2 = !rWrist || dist(rWrist, T.T2) > r;
+    // ADDED 2026-07-08: LOCK the two target positions for this whole rep, anchored on the calibration
+    // hip Y (stable, so they can't drift below the frame like the old live knee/ankle version) and the
+    // live hip X (so they stay centred on the user). Reused for draw + hit detection until the next rep.
+    const outX = base.shoulderW * GAME.SIDE_OUT_K;
+    lockedT1 = { x: T.hipMid.x + T.sideSign * outX,        y: Math.min(0.88, base.lowHipY + TIER1_DROP) };
+    lockedT2 = { x: T.hipMid.x + T.sideSign * outX * 1.05, y: Math.min(0.94, base.lowHipY + TIER2_DROP) };
 
     // ADDED 2026-07-07: announce the side exactly when its targets appear (in sync with the visuals).
     const side = SIDE_ORDER[repIndex];
     dbg('SPAWN', 'rep targets live', {
       rep: repIndex, side, userRightDir: lastUserRightDir, sideSign: T.sideSign,
-      T1: { x: Math.round(T.T1.x * 1000) / 1000, y: Math.round(T.T1.y * 1000) / 1000 },
-      T2: { x: Math.round(T.T2.x * 1000) / 1000, y: Math.round(T.T2.y * 1000) / 1000 },
-      spawnOut,
+      T1: { x: Math.round(lockedT1.x * 1000) / 1000, y: Math.round(lockedT1.y * 1000) / 1000 },
+      T2: { x: Math.round(lockedT2.x * 1000) / 1000, y: Math.round(lockedT2.y * 1000) / 1000 },
     }, 0);
     sfxGo();
     speak('Bend to the ' + (side === 'R' ? 'right' : 'left') + '!', 'high');
@@ -660,10 +666,12 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       faultClearCount   = 0;
       waitingForReturn  = false;
       spawnT            = performance.now();
-      spawnOut          = { lT1: true, rT1: true, lT2: true, rT2: true };
       // ADDED 2026-07-07: rep 0 spawns on the first valid frame (see _onFrame).
+      // ADDED 2026-07-08: locked targets reset (spawnOut anti-cheat state removed).
       repActive         = false;
       needFirstSpawn    = true;
+      lockedT1          = null;
+      lockedT2          = null;
 
       leanEMA           = null;
       isPoseLost        = false;
