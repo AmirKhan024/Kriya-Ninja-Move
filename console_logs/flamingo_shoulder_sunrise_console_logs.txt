@@ -1,0 +1,136 @@
+ 
+ 
+ ObjectMultiplex - orphaned data for stream "app-init-liveness"
+ ObjectMultiplex - orphaned data for stream "app-init-liveness"
+ ObjectMultiplex - orphaned data for stream "background-liveness"
+ ObjectMultiplex - orphaned data for stream "background-liveness"
+ ObjectMultiplex - malformed chunk without name "[object Object]"
+ ObjectMultiplex - malformed chunk without name "[object Object]"
+ Download the React DevTools for a better development experience: https://reactjs.org/link/react-devtools
+ [Flamingo][DISPLAY] camera + canvas sizing | {"videoWH":[1280,720],"canvasBitmapWH":[1280,720],"canvasDisplayWH":[422,751],"devicePixelRatio":1.375,"windowWH":[1396,750]}
+ I0707 11:15:17.494000 1880752 gl_context.cc:374] GL version: 3.0 (OpenGL ES 3.0 (WebGL 2.0 (OpenGL ES 3.0 Chromium))), renderer: WebKit WebGL
+ W0707 11:15:17.495000 1880752 gl_context.cc:1060] OpenGL error checking is disabled
+ Graph successfully started running.
+:3001/favicon.ico:1  Failed to load resource: the server responded with a status of 404 (Not Found)
+ [Flamingo][GAME] Leg 1 play started | {"armLengthNorm":0.4101816825568676,"standingAnkleYNorm":1.1258960962295532,"leg1LiftedSide":"left","REACH_FACTOR":0.7,"TOUCH_RADIUS":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"down","poseLost":false,"ballL":[639,32],"ballR":[496,32],"distL":366,"distR":381,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"down","poseLost":false,"ballL":[626,32],"ballR":[486,32],"distL":358,"distR":387,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"down","poseLost":false,"ballL":[610,32],"ballR":[476,32],"distL":351,"distR":399,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"down","poseLost":false,"ballL":[608,32],"ballR":[474,32],"distL":218,"distR":242,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[627,32],"ballR":[494,32],"distL":90,"distR":84,"touchR":64}
+ [Flamingo][HIT] Left green ball popped | {"leg":1,"greenHits":1}
+ [Flamingo][HIT] Right green ball popped | {"leg":1,"greenHits":2}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[615,32],"ballR":[494,32],"distL":26,"distR":36,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[614,32],"ballR":[491,32],"distL":51,"distR":76,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[614,32],"ballR":[492,32],"distL":29,"distR":53,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[612,32],"ballR":[484,32],"distL":113,"distR":51,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[614,32],"ballR":[477,32],"distL":220,"distR":290,"touchR":64}
+ [Flamingo][REP] Rep complete | {"leg":1,"reps":1}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"down","poseLost":false,"ballL":[627,32],"ballR":[489,32],"distL":377,"distR":375,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"down","poseLost":false,"ballL":[617,32],"ballR":[485,32],"distL":361,"distR":396,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"down","poseLost":false,"ballL":[607,32],"ballR":[478,32],"distL":356,"distR":403,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"down","poseLost":false,"ballL":[625,32],"ballR":[488,32],"distL":377,"distR":391,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"down","poseLost":false,"ballL":[645,32],"ballR":[505,32],"distL":395,"distR":347,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"down","poseLost":false,"ballL":[651,32],"ballR":[511,32],"distL":331,"distR":341,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[646,32],"ballR":[502,32],"distL":114,"distR":119,"touchR":64}
+ [Flamingo][HIT] Left green ball popped | {"leg":1,"greenHits":3}
+ [Flamingo][HIT] Right green ball popped | {"leg":1,"greenHits":4}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[652,32],"ballR":[524,32],"distL":43,"distR":41,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[651,32],"ballR":[523,32],"distL":46,"distR":17,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[640,32],"ballR":[507,32],"distL":100,"distR":94,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[636,32],"ballR":[495,32],"distL":249,"distR":309,"touchR":64}
+ [Flamingo][REP] Rep complete | {"leg":1,"reps":2}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"down","poseLost":false,"ballL":[649,32],"ballR":[506,32],"distL":361,"distR":386,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"down","poseLost":false,"ballL":[651,32],"ballR":[509,32],"distL":365,"distR":386,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"down","poseLost":false,"ballL":[648,32],"ballR":[511,32],"distL":164,"distR":311,"touchR":64}
+ [Flamingo][HIT] Right green ball popped | {"leg":1,"greenHits":5}
+ [Flamingo][HIT] Left green ball popped | {"leg":1,"greenHits":6}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[648,32],"ballR":[527,32],"distL":91,"distR":43,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[661,32],"ballR":[538,32],"distL":55,"distR":48,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[664,32],"ballR":[539,32],"distL":78,"distR":18,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[656,32],"ballR":[532,32],"distL":19,"distR":56,"touchR":64}
+ [Flamingo][REP] Rep complete | {"leg":1,"reps":3}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"down","poseLost":false,"ballL":[642,32],"ballR":[512,32],"distL":357,"distR":376,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"down","poseLost":false,"ballL":[642,32],"ballR":[505,32],"distL":365,"distR":385,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"down","poseLost":false,"ballL":[650,32],"ballR":[509,32],"distL":385,"distR":388,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[642,32],"ballR":[517,32],"distL":158,"distR":94,"touchR":64}
+ [Flamingo][HIT] Right green ball popped | {"leg":1,"greenHits":7}
+ [Flamingo][HIT] Left green ball popped | {"leg":1,"greenHits":8}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[647,32],"ballR":[525,32],"distL":82,"distR":98,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[654,32],"ballR":[531,32],"distL":101,"distR":26,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[659,32],"ballR":[542,32],"distL":88,"distR":66,"touchR":64}
+ [Flamingo][REP] Rep complete | {"leg":1,"reps":4}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"down","poseLost":false,"ballL":[662,32],"ballR":[530,32],"distL":369,"distR":367,"touchR":64}
+ [Flamingo][PLAY] frame | {"leg":1,"armsState":"down","poseLost":false,"ballL":[664,32],"ballR":[523,32],"distL":385,"distR":385,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[651,32],"ballR":[522,32],"distL":149,"distR":177,"touchR":64}
+activity.ts:103 [Flamingo][HIT] Right green ball popped | {"leg":1,"greenHits":9}
+activity.ts:103 [Flamingo][HIT] Left green ball popped | {"leg":1,"greenHits":10}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[646,32],"ballR":[526,32],"distL":61,"distR":43,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[644,32],"ballR":[528,32],"distL":23,"distR":51,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[648,32],"ballR":[531,32],"distL":45,"distR":54,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":1,"armsState":"up","poseLost":false,"ballL":[661,32],"ballR":[540,32],"distL":159,"distR":192,"touchR":64}
+activity.ts:103 [Flamingo][REP] Rep complete | {"leg":1,"reps":5}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[689,32],"ballR":[566,32],"distL":118,"distR":72,"touchR":64}
+activity.ts:103 [Flamingo][HIT] Left green ball popped | {"leg":2,"greenHits":1}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[763,32],"ballR":[646,32],"distL":62,"distR":79,"touchR":64}
+activity.ts:103 [Flamingo][HIT] Right green ball popped | {"leg":2,"greenHits":2}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[768,32],"ballR":[654,32],"distL":26,"distR":51,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[763,32],"ballR":[649,32],"distL":30,"distR":47,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[761,32],"ballR":[646,32],"distL":27,"distR":62,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[764,32],"ballR":[648,32],"distL":68,"distR":93,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[763,32],"ballR":[646,32],"distL":370,"distR":307,"touchR":64}
+activity.ts:103 [Flamingo][REP] Rep complete | {"leg":2,"reps":1}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[760,32],"ballR":[638,32],"distL":387,"distR":339,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[754,32],"ballR":[627,32],"distL":376,"distR":343,"touchR":64}
+activity.ts:103 [Flamingo][HIT] Left green ball popped | {"leg":2,"greenHits":3}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[747,32],"ballR":[624,32],"distL":40,"distR":170,"touchR":64}
+activity.ts:103 [Flamingo][HIT] Right green ball popped | {"leg":2,"greenHits":4}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[738,32],"ballR":[627,32],"distL":41,"distR":32,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[739,32],"ballR":[630,32],"distL":44,"distR":35,"touchR":64}
+activity.ts:103 [Flamingo][REP] Rep complete | {"leg":2,"reps":2}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[712,32],"ballR":[587,32],"distL":339,"distR":336,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[681,32],"ballR":[554,32],"distL":369,"distR":354,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[674,32],"ballR":[546,32],"distL":372,"distR":366,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[688,32],"ballR":[559,32],"distL":371,"distR":365,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[703,32],"ballR":[572,32],"distL":377,"distR":367,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[675,32],"ballR":[541,32],"distL":373,"distR":368,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[656,32],"ballR":[514,32],"distL":311,"distR":312,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[678,32],"ballR":[534,32],"distL":260,"distR":308,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[704,32],"ballR":[562,32],"distL":314,"distR":307,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[733,32],"ballR":[601,32],"distL":353,"distR":315,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[727,32],"ballR":[552,32],"distL":398,"distR":394,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[693,32],"ballR":[464,36],"distL":412,"distR":412,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[684,32],"ballR":[446,53],"distL":423,"distR":406,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[675,32],"ballR":[447,45],"distL":414,"distR":407,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[725,32],"ballR":[557,32],"distL":397,"distR":396,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[729,32],"ballR":[580,32],"distL":368,"distR":373,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[680,32],"ballR":[543,32],"distL":331,"distR":340,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[735,32],"ballR":[606,32],"distL":320,"distR":303,"touchR":64}
+activity.ts:103 [Flamingo][HIT] Left green ball popped | {"leg":2,"greenHits":5}
+activity.ts:103 [Flamingo][HIT] Right green ball popped | {"leg":2,"greenHits":6}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[762,32],"ballR":[649,32],"distL":35,"distR":34,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[770,32],"ballR":[654,32],"distL":24,"distR":74,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[774,32],"ballR":[660,32],"distL":30,"distR":66,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[757,32],"ballR":[631,32],"distL":101,"distR":167,"touchR":64}
+activity.ts:103 [Flamingo][REP] Rep complete | {"leg":2,"reps":3}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[707,32],"ballR":[549,32],"distL":391,"distR":399,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[648,32],"ballR":[461,32],"distL":368,"distR":420,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[650,32],"ballR":[464,32],"distL":370,"distR":419,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[735,32],"ballR":[585,32],"distL":391,"distR":382,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[756,32],"ballR":[620,32],"distL":120,"distR":203,"touchR":64}
+activity.ts:103 [Flamingo][HIT] Left green ball popped | {"leg":2,"greenHits":7}
+activity.ts:103 [Flamingo][HIT] Right green ball popped | {"leg":2,"greenHits":8}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[766,32],"ballR":[652,32],"distL":32,"distR":61,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[759,32],"ballR":[639,32],"distL":33,"distR":41,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[731,32],"ballR":[606,32],"distL":135,"distR":298,"touchR":64}
+activity.ts:103 [Flamingo][REP] Rep complete | {"leg":2,"reps":4}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"down","poseLost":false,"ballL":[683,32],"ballR":[547,32],"distL":361,"distR":367,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[700,32],"ballR":[568,32],"distL":89,"distR":170,"touchR":64}
+activity.ts:103 [Flamingo][HIT] Left green ball popped | {"leg":2,"greenHits":9}
+activity.ts:103 [Flamingo][HIT] Right green ball popped | {"leg":2,"greenHits":10}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[752,32],"ballR":[644,32],"distL":27,"distR":24,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[774,32],"ballR":[661,32],"distL":36,"distR":70,"touchR":64}
+activity.ts:103 [Flamingo][PLAY] frame | {"leg":2,"armsState":"up","poseLost":false,"ballL":[765,32],"ballR":[641,32],"distL":96,"distR":184,"touchR":64}
+activity.ts:103 [Flamingo][REP] Rep complete | {"leg":2,"reps":5}
+hot-reloader-client.js:187 [Fast Refresh] rebuilding
+hot-reloader-client.js:44 [Fast Refresh] done in 56ms

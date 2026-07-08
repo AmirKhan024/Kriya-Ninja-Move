@@ -3,6 +3,15 @@
 Running log of reported issues, root causes, and fixes. Purpose: avoid re-introducing fixed bugs and
 avoid re-reporting things already handled. Newest on top.
 
+> **2026-07-08 — Scope reduction (branch `cleanup/keep-three-games`).** The platform now ships only the
+> three finished/fixed games: **Fish Tap**, **Flamingo Shoulder Sunrise**, **Horse Stance Side Bend**.
+> The other 12 Next.js games (cat-stance, peacock-stance, high-kick, elephant-stance, chuvadukal-footwork,
+> snake-strike, meipayattu-bodywave, snake-coil, ankle-rocker, standing-hip-opener, reach-and-rise,
+> cross-body-reach) and **all** vanilla root-folder copies were deleted. Kept only the Next.js/TS versions
+> under `src/`. Registries pruned: `src/config/games/index.ts`, `src/components/games/registry.ts`,
+> `src/config/games/launcher-cards.ts`. Verified: `tsc` + `next lint` clean, `next build` succeeds.
+> Rollback: restore the deleted folders + registry entries from git history (pre-cleanup commit).
+
 > The **live** game (what `npm run dev` serves) is the Next.js/TS version under `src/`, route
 > `/app/games/<id>`. Root folders (e.g. `flamingo_shoulder_sunrise/`) are standalone vanilla copies
 > **not** served by `npm run dev`.
