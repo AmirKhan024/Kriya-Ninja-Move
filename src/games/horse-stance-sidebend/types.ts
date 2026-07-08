@@ -91,8 +91,9 @@ export interface TargetData {
   forwardFold: boolean;
   inHorseStance: boolean;  // now aliases inSquat (strict knee-relative squat gate)
   // ADDED 2026-07-08: strict-sequence gates.
-  inSquat: boolean;        // hips within SQUAT_MAX_GAP of knee height (genuinely low)
+  inSquat: boolean;        // knees bent below KNEE_BEND_MAX (scale-invariant squat gate)
   armsOverhead: boolean;   // both wrists above the shoulders (prep gesture)
+  kneeAngle: number;       // avg knee-flexion angle (deg) — for debug/tuning
   shoulderMid: { x: number; y: number };
   hipMid: { x: number; y: number };
   side: string;

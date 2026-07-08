@@ -40,8 +40,16 @@ const GAME = {
   // playtest showed even T1 was marginal; widened the reach zone a bit more. Rollback: restore 1.4.
   HIT_K:              1.5,
   LEAN_THRESHOLD_DEG: 14,
-  FOLD_RATIO:         0.80,
+  // BACKUP 2026-07-08: FOLD_RATIO 0.80 → 0.70 (needs more shortening) + new FOLD_LEAN_MAX (was reusing
+  // LEAN_THRESHOLD_DEG=14). A side bend also shortens the 2D torso, so fold false-fired at lean ~10-14°.
+  // Now fold only fires when nearly upright (|lean| < 6°) AND the torso is clearly short. Rollback: 0.80/14.
+  FOLD_RATIO:         0.70,
+  FOLD_LEAN_MAX:      6,
   STANCE_RISE_TOL:    0.05,
+  // ADDED 2026-07-08: squat gate via KNEE-BEND ANGLE (distance-independent, unlike the old raw hip-knee
+  // gap which read "squatting" even while standing when the user is far from the camera). Knees must be
+  // bent below this angle (standing ≈ 175°, real squat ≈ 110-140°). Tune via the [FRAME] kneeAngle log.
+  KNEE_BEND_MAX:      155,
   // BACKUP 2026-07-08: was REP_WINDOW_MS: 4000 — a bit more time per rep to reach both tiers
   // (playtest: reps expired before the deep reach). Rollback: restore 4000.
   REP_WINDOW_MS:      5000,
@@ -79,6 +87,16 @@ const ema   = (val: number, prev: number | null, alpha: number): number =>
   prev === null ? val : alpha * val + (1 - alpha) * prev;
 const midpt = (a: NormalizedLandmark, b: NormalizedLandmark): { x: number; y: number } =>
   ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+// ADDED 2026-07-08: knee flexion angle (deg) at the knee, between thigh (knee→hip) and shin (knee→ankle).
+// Scale-invariant → a reliable squat metric at any distance. Standing ≈ 175°, deep squat ≈ 100-140°.
+const kneeAngle = (hip: NormalizedLandmark, knee: NormalizedLandmark, ankle: NormalizedLandmark): number => {
+  const ax = hip.x - knee.x,   ay = hip.y - knee.y;
+  const bx = ankle.x - knee.x, by = ankle.y - knee.y;
+  const magA = Math.hypot(ax, ay), magB = Math.hypot(bx, by);
+  if (magA === 0 || magB === 0) return 180;
+  const cos = Math.max(-1, Math.min(1, (ax * bx + ay * by) / (magA * magB)));
+  return Math.acos(cos) * 180 / Math.PI;
+};
 
 // ADDED 2026-07-07: lightweight console logging so the user can review logs AFTER playing (from the
 // report screen — logs persist since game→report is a same-page React transition, no reload).
@@ -312,6 +330,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
         leanDeg: Math.round(leanDeg * 10) / 10,
         leanedTowardTarget,
         inSquat: renderT.inSquat,
+        kneeAngle: renderT.kneeAngle,
         armsOverhead: renderT.armsOverhead,
         forwardFold: renderT.forwardFold,
         distT1: nd(renderT.T1),
@@ -352,15 +371,18 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     // slouch), so deep side bends are not penalized. Rollback: restore the single-condition line.
     const liveTorso    = dist(shoulderMid, hipMid);
     const leanDegLocal = (leanEMA ?? 0) * 180 / Math.PI;
+    // BACKUP 2026-07-08: fold gate used `< GAME.LEAN_THRESHOLD_DEG` (14°) → false-fired at the start of a
+    // side bend. Now only when nearly upright (< FOLD_LEAN_MAX) + FOLD_RATIO tightened. Rollback: use 14°.
     const forwardFold  = (liveTorso < base.torso * GAME.FOLD_RATIO)
-                         && Math.abs(leanDegLocal) < GAME.LEAN_THRESHOLD_DEG;
+                         && Math.abs(leanDegLocal) < GAME.FOLD_LEAN_MAX;
 
-    // BACKUP 2026-07-08: stance gate was the loose `hipMid.y > base.lowHipY - STANCE_RISE_TOL` (only
-    // checked hips didn't rise above the calibration line — user could score while nearly upright).
-    // Now a genuine squat: hips must be within SQUAT_MAX_GAP of KNEE height (knees bent, hips low).
-    // Rollback: restore the loose line.
-    const kneeMid = midpt(lk, rk);
-    const inSquat = (kneeMid.y - hipMid.y) < GAME.SQUAT_MAX_GAP;
+    // BACKUP 2026-07-08: squat gate was `(kneeMid.y - hipMid.y) < SQUAT_MAX_GAP` — a RAW pixel gap that
+    // read true even standing when the user is far from the camera (small body in frame). Now use the
+    // scale-invariant KNEE-BEND ANGLE: both knees must be bent below KNEE_BEND_MAX. Rollback: restore gap.
+    const kneeAngleL = kneeAngle(lh, lk, la);
+    const kneeAngleR = kneeAngle(rh, rk, ra);
+    const kneeAngleAvg = (kneeAngleL + kneeAngleR) / 2;
+    const inSquat = kneeAngleAvg < GAME.KNEE_BEND_MAX;
     const inHorseStance = inSquat;  // existing consumers (rise-fault, stance light) now use the strict gate
 
     // ADDED 2026-07-08: arms-overhead prep gesture — both wrists above the shoulders.
@@ -390,7 +412,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     const T1 = lockedT1 ?? { x: hipMid.x + sideSign * outX,        y: Math.min(0.88, base.lowHipY + TIER1_DROP) };
     const T2 = lockedT2 ?? { x: hipMid.x + sideSign * outX * 1.05, y: Math.min(0.94, base.lowHipY + TIER2_DROP) };
 
-    return { T1, T2, radius, forwardFold, inHorseStance, inSquat, armsOverhead, shoulderMid, hipMid, side, sideSign };
+    return { T1, T2, radius, forwardFold, inHorseStance, inSquat, armsOverhead, kneeAngle: Math.round(kneeAngleAvg), shoulderMid, hipMid, side, sideSign };
   }
 
   // ============================================================
