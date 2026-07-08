@@ -16,7 +16,8 @@ import {
   drawBallPop, drawScoreLabel,
 } from './ui';
 import {
-  sfxGreen, sfxRed, sfxGo, sfxMiss,
+  // BACKUP 2026-07-08: sfxRed/sfxMiss removed with the compensation penalty + window-timeout code.
+  sfxGreen, sfxGo,
   playCompleteChime, speak, cancelAllSpeech,
 } from './audio';
 
@@ -151,12 +152,11 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
 
   // Rep state
   let repIndex          = 0;
-  let repResolved       = false;
-  let spawnT            = 0;
   let tierDone          = { T1: false, T2: false };
-  let compArmed         = true;
-  let faultClearCount   = 0;
   let waitingForReturn  = false;
+  // ADDED 2026-07-08: sideSign locked at spawn (stable for the whole rep; live sideSign can flip at a
+  // very deep bend when the shoulders cross in the image).
+  let lockedSideSign    = -1;
   // BACKUP 2026-07-08: removed `spawnOut` anti-cheat ({lT1,rT1,lT2,rT2}). Reason: it disabled the
   // hand that was already near a target at spawn — but the near-side targets appear right where that
   // hand hangs, so the correct hand was permanently disabled and real touches didn't count (playtest:
@@ -462,50 +462,18 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     // The touching hand must be the BENDING-SIDE hand (bend right → right hand; bend left → left hand).
     const bendHand = T.side === 'R' ? rWrist : lWrist;
 
-    // ── Compensation check (while target active) ──
-    if (compArmed) {
-      if (T.forwardFold) {
-        redBusts++;
-        foldFaults++;
-        hudScore = Math.max(0, hudScore + GAME.PTS_RED);
-        compArmed = false;
-        faultClearCount = 0;
-        popEffects.push({ x: T.T1.x * w, y: T.T1.y * h, startTime: now, color: '#FF4D6A', label: 'FOLD' });
-        sfxRed();
-        dbg('COMP', 'forward-fold fault', { rep: repIndex, redBusts, foldFaults }, 0);
-        // BACKUP 2026-07-07: removed `speak('Bend sideways, not forward!')` — spoken compensations
-        // queued up and played late, burying the direction cues. The amber banner already shows this
-        // live (driven by forwardFold). Kept sfxRed. Rollback: restore the speak() call.
-      } else if (!T.inHorseStance) {
-        redBusts++;
-        stanceRiseFaults++;
-        hudScore = Math.max(0, hudScore + GAME.PTS_RED);
-        compArmed = false;
-        faultClearCount = 0;
-        popEffects.push({ x: T.hipMid.x * w, y: T.hipMid.y * h, startTime: now, color: '#FF4D6A', label: 'RISE' });
-        sfxRed();
-        dbg('COMP', 'stance-rise fault', { rep: repIndex, redBusts, stanceRiseFaults }, 0);
-        // BACKUP 2026-07-07: removed `speak('Stay low — keep your stance!')` — shown live via the
-        // amber banner (driven by inHorseStance); the speech desynced. Kept sfxRed. Rollback: restore.
-      }
-    } else {
-      // Re-arm after clean frames
-      if (!T.forwardFold && T.inHorseStance) {
-        faultClearCount++;
-        if (faultClearCount >= GAME.FAULT_CLEAR_FRAMES) {
-          compArmed = true;
-          faultClearCount = 0;
-        }
-      } else {
-        faultClearCount = 0;
-      }
-    }
+    // BACKUP 2026-07-08: removed the compensation POINT-PENALTY block (fold/stance-rise → redBusts++,
+    // hudScore -= 5, sfxRed). Reason: the squat + side-bend gates already prevent scoring with bad form,
+    // so the extra penalty was double-punishment that dragged every score to the [1.5×age] cap ("always
+    // 32"). Visual coaching ("STAY LOW…" / "BEND SIDEWAYS…") is still shown via _emitWarning in _onFrame.
+    // Rollback: restore the compArmed/faultClearCount fault block here. redBusts stays 0 → scoring reflects
+    // tiers reached.
 
     // ── Green tier reach ──
-    // BACKUP 2026-07-07: side check was `Math.sign(leanEMA) === (T.side === 'R' ? 1 : -1)` (fixed sign).
-    // Now judged by "shoulders displaced toward the target side" using the body-derived T.sideSign, so
-    // it matches the (now-corrected) target placement + spoken cue on any camera. Rollback: restore above.
-    const leanedTowardTarget = Math.sign(T.shoulderMid.x - T.hipMid.x) === T.sideSign;
+    // BACKUP 2026-07-08: leanedTowardTarget used the LIVE T.sideSign, which can flip at a very deep bend
+    // (shoulders cross in the image). Use the sideSign LOCKED at spawn so the required direction is stable
+    // for the whole rep. Rollback: use T.sideSign.
+    const leanedTowardTarget = Math.sign(T.shoulderMid.x - T.hipMid.x) === lockedSideSign;
     // BACKUP 2026-07-08: validBend used T.inHorseStance (loose). Now requires a genuine squat (T.inSquat)
     // as well, so you can't score standing upright. Rollback: swap T.inSquat → T.inHorseStance.
     const validBend = Math.abs(leanDeg) > GAME.LEAN_THRESHOLD_DEG
@@ -553,14 +521,12 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       }
     }
 
-    // ── Window expiry ──
-    if (now - spawnT > GAME.REP_WINDOW_MS && !repResolved) {
-      const bustedCount = (tierDone.T1 ? 1 : 0) + (tierDone.T2 ? 1 : 0);
-      const missesAdded = GAME.TIERS_PER_BEND - bustedCount;
-      misses += missesAdded;
-      if (missesAdded > 0) sfxMiss();
-      _advanceRep(now);
-    }
+    // BACKUP 2026-07-08: removed the per-rep window auto-advance
+    // (`if (now - spawnT > REP_WINDOW_MS) { misses += …; _advanceRep }`).
+    // Reason: it advanced to the next side on a 5s timeout even when the user hadn't completed the rep
+    // (stood up / didn't touch both circles) — "it counted without squatting". A rep now resolves ONLY
+    // on the T2 hit above (genuine squat + bend + both tiers). The DURATION_S game timer is the backstop.
+    // Rollback: restore the window block + spawnT/repResolved.
   }
 
   // ============================================================
@@ -568,8 +534,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
   // ============================================================
   function _advanceRep(now: number): void {
     void now;
-    dbg('REP', 'rep resolved', { rep: repIndex, tierDone, greenBusts, misses }, 0);
-    repResolved = true;
+    dbg('REP', 'rep resolved', { rep: repIndex, tierDone, greenBusts }, 0);
     repIndex++;
 
     if (repIndex >= GAME.REPS) {
@@ -597,14 +562,11 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
 
   // Spawn the current rep's targets (enters the REACH phase)
   function _spawnRep(lm: NormalizedLandmark[], T: TargetData, now: number): void {
-    void lm;
-    repResolved     = false;
+    void lm; void now;
     tierDone        = { T1: false, T2: false };
-    compArmed       = true;
-    faultClearCount = 0;
-    spawnT          = now;
     repPhase        = 'reach';  // ADDED 2026-07-08
     repActive       = true;     // targets become live/tappable now.
+    lockedSideSign  = T.sideSign;  // ADDED 2026-07-08: lock the bend direction for the whole rep.
 
     // ADDED 2026-07-08: LOCK the two target positions for this whole rep, anchored on the calibration
     // hip Y (stable, so they can't drift below the frame like the old live knee/ankle version) and the
@@ -728,12 +690,9 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       hudScore          = 0;
 
       repIndex          = 0;
-      repResolved       = false;
       tierDone          = { T1: false, T2: false };
-      compArmed         = true;
-      faultClearCount   = 0;
       waitingForReturn  = false;
-      spawnT            = performance.now();
+      lockedSideSign    = -1;
       // ADDED 2026-07-08: start each rep in the PREP phase (squat + arms overhead) before targets.
       repPhase          = 'prep';
       prepHoldStart     = 0;
