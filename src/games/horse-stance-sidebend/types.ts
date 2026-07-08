@@ -89,7 +89,10 @@ export interface TargetData {
   T2: { x: number; y: number };
   radius: number;
   forwardFold: boolean;
-  inHorseStance: boolean;
+  inHorseStance: boolean;  // now aliases inSquat (strict knee-relative squat gate)
+  // ADDED 2026-07-08: strict-sequence gates.
+  inSquat: boolean;        // hips within SQUAT_MAX_GAP of knee height (genuinely low)
+  armsOverhead: boolean;   // both wrists above the shoulders (prep gesture)
   shoulderMid: { x: number; y: number };
   hipMid: { x: number; y: number };
   side: string;

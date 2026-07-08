@@ -33,9 +33,9 @@ const GAME = {
   TIERS_PER_BEND:     2,
   DURATION_S:         90,
   BALL_RADIUS_K:      0.55,
-  // BACKUP 2026-07-08: was SIDE_OUT_K: 1.3 — trimmed so targets sit a touch closer to the body's
-  // side (playtest logs showed targets hard to reach laterally). Rollback: restore 1.3.
-  SIDE_OUT_K:         1.15,
+  // BACKUP 2026-07-08: 1.3 → 1.15 → 1.8 — user: "balls too close to me, hard to touch". Pushed the
+  // targets further to the side (where the reaching hand actually goes during a deep side bend).
+  SIDE_OUT_K:         1.8,
   // BACKUP 2026-07-07: was HIT_K: 1.15 → 1.4 (smoother pops). BACKUP 2026-07-08: 1.4 → 1.5 —
   // playtest showed even T1 was marginal; widened the reach zone a bit more. Rollback: restore 1.4.
   HIT_K:              1.5,
@@ -51,14 +51,20 @@ const GAME = {
   PTS_RED:           -5,
   EMA_LEAN:           0.4,
   EMA_CALIB:          0.1,
+  // ADDED 2026-07-08: strict per-rep sequence. inSquat = hips within SQUAT_MAX_GAP of knee height
+  // (a genuinely low squat); arms-overhead prep held for PREP_HOLD_MS before targets appear.
+  SQUAT_MAX_GAP:      0.22,
+  ARMS_UP_MARGIN:     0.03,
+  PREP_HOLD_MS:       400,
 };
 
 const MAX_GREEN  = 12;
 const SIDE_ORDER = ['R', 'L', 'R', 'L', 'R', 'L'];
 // ADDED 2026-07-08: the two tiers sit this far BELOW the calibration hip (fraction of frame height).
-// Stable + on-screen (locked at spawn). T2 is the deeper reach. Tune in playtest.
-const TIER1_DROP = 0.10;
-const TIER2_DROP = 0.20;
+// Stable + on-screen (locked at spawn). T2 is the deeper reach. BACKUP: were 0.10/0.20 — separated
+// more (0.12/0.32) so the lower circle needs a genuinely deeper bend (was firing with T1). Tunable.
+const TIER1_DROP = 0.12;
+const TIER2_DROP = 0.32;
 const SIGN       = 1;  // flip to -1 if lean sign inverted on device
 
 const POSE_LOST_MS = 3000;
@@ -138,10 +144,12 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
   // hand hangs, so the correct hand was permanently disabled and real touches didn't count (playtest:
   // distT<hitR yet no HIT). validBend (lean > threshold toward the side) already prevents resting-cheat.
   // Rollback: restore the spawnOut state + its checks in _spawnRep/_processFrame.
-  // ADDED 2026-07-07: `repActive` = a rep's targets are live/tappable (audio + visuals in sync).
-  // `needFirstSpawn` spawns rep 0 on the first valid frame so its cue fires like every other rep.
+  // ADDED 2026-07-08: strict per-rep sub-state machine. Each rep: 'prep' (squat + arms overhead) →
+  // 'reach' (targets shown; bend sideways and touch with the bending-side hand). `repActive` = in reach.
+  let repPhase: 'prep' | 'reach' = 'prep';
+  let prepHoldStart     = 0;
+  let prepAudioPlayed   = false;
   let repActive         = false;
-  let needFirstSpawn    = true;
   // ADDED 2026-07-08: target positions are LOCKED at spawn (stable + on-screen) and reused all rep,
   // instead of recomputed live from knee/ankle (which drifted off-screen, y>1). See _computeLockedTargets.
   let lockedT1: { x: number; y: number } | null = null;
@@ -228,12 +236,6 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       T = _computeTargets(landmarks);
       if (T) {
         lastT = T;
-        // ADDED 2026-07-07: spawn rep 0 on the first valid frame so its "bend to the …" cue + sfxGo
-        // fire in sync with the visuals (was previously never spawned → no first-rep audio).
-        if (needFirstSpawn) {
-          needFirstSpawn = false;
-          _spawnRep(landmarks, T, now);
-        }
         _processFrame(landmarks, T, now, w, h);
       }
     }
@@ -272,50 +274,49 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       leanSeries.push({ t: Math.round((now - tStart) / 100) / 10, lean: Math.round(displayLean) });
     }
 
-    // ADDED 2026-07-07: amber correction warnings (priority: pose-lost > fold > stance-rise).
+    // ADDED 2026-07-07/08: amber correction warnings — only during the REACH phase (fold/stance are
+    // reach-phase concerns; during prep the bottom instruction guides the squat + arms).
     if (isPoseLost) {
       _emitWarning('STEP BACK — GET FULLY IN FRAME');
-    } else if (renderT && renderT.forwardFold) {
+    } else if (repPhase === 'reach' && renderT && renderT.forwardFold) {
       _emitWarning('BEND SIDEWAYS, NOT FORWARD');
-    } else if (renderT && !renderT.inHorseStance) {
-      _emitWarning('STAY LOW — KEEP YOUR STANCE');
+    } else if (repPhase === 'reach' && renderT && !renderT.inSquat) {
+      _emitWarning('STAY LOW — KEEP YOUR SQUAT');
     } else {
       _emitWarning('');
     }
 
-    // ADDED 2026-07-07: big neutral bottom-instruction (direction cue).
+    // ADDED 2026-07-07/08: big bottom instruction, phase-aware.
     currentInstruction =
       repIndex >= GAME.REPS   ? 'DONE!'
       : waitingForReturn      ? 'RETURN TO CENTRE'
-      : SIDE_ORDER[repIndex] === 'R' ? 'BEND TO THE RIGHT →'
-      : '← BEND TO THE LEFT';
+      : repPhase === 'prep'   ? 'SQUAT LOW & RAISE BOTH ARMS OVERHEAD'
+      : SIDE_ORDER[repIndex] === 'R' ? 'BEND RIGHT — TOUCH BOTH CIRCLES →'
+      : '← BEND LEFT — TOUCH BOTH CIRCLES';
 
     // ADDED 2026-07-07: throttled per-frame diagnostics — the key log for reviewing mirror / tapping /
     // scoring issues after a session. Shows lean, side, the valid-bend sub-checks, and how close each
     // wrist is to each target vs the hit radius.
     if (renderT && landmarks) {
-      const lWrist = landmarks[LM.L_WR], rWrist = landmarks[LM.R_WR];
       const hitR = renderT.radius * GAME.HIT_K;
-      const nd = (t: { x: number; y: number }): number | null => {
-        const cand = [lWrist, rWrist].filter(Boolean) as NormalizedLandmark[];
-        if (cand.length === 0) return null;
-        return Math.round(Math.min(...cand.map(p => dist(p, t))) * 1000) / 1000;
-      };
+      // Distance from the BENDING-SIDE hand (the one that must touch) to each tier.
+      const bendHand = renderT.side === 'R' ? landmarks[LM.R_WR] : landmarks[LM.L_WR];
+      const nd = (t: { x: number; y: number }): number | null =>
+        bendHand ? Math.round(dist(bendHand, t) * 1000) / 1000 : null;
       const leanedTowardTarget = Math.sign(renderT.shoulderMid.x - renderT.hipMid.x) === renderT.sideSign;
       dbg('FRAME', 'tick', {
         rep: repIndex,
+        phase: repPhase,
         side: renderT.side,
-        userRightDir: lastUserRightDir,
         sideSign: renderT.sideSign,
         leanDeg: Math.round(leanDeg * 10) / 10,
-        displayLean: Math.round(displayLean * 10) / 10,
         leanedTowardTarget,
+        inSquat: renderT.inSquat,
+        armsOverhead: renderT.armsOverhead,
         forwardFold: renderT.forwardFold,
-        inHorseStance: renderT.inHorseStance,
         distT1: nd(renderT.T1),
         distT2: nd(renderT.T2),
         hitR: Math.round(hitR * 1000) / 1000,
-        repActive,
         waitingForReturn,
         poseLost: isPoseLost,
       });
@@ -354,8 +355,19 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     const forwardFold  = (liveTorso < base.torso * GAME.FOLD_RATIO)
                          && Math.abs(leanDegLocal) < GAME.LEAN_THRESHOLD_DEG;
 
-    // Stance-low gate: hips still below baseline
-    const inHorseStance = hipMid.y > base.lowHipY - GAME.STANCE_RISE_TOL;
+    // BACKUP 2026-07-08: stance gate was the loose `hipMid.y > base.lowHipY - STANCE_RISE_TOL` (only
+    // checked hips didn't rise above the calibration line — user could score while nearly upright).
+    // Now a genuine squat: hips must be within SQUAT_MAX_GAP of KNEE height (knees bent, hips low).
+    // Rollback: restore the loose line.
+    const kneeMid = midpt(lk, rk);
+    const inSquat = (kneeMid.y - hipMid.y) < GAME.SQUAT_MAX_GAP;
+    const inHorseStance = inSquat;  // existing consumers (rise-fault, stance light) now use the strict gate
+
+    // ADDED 2026-07-08: arms-overhead prep gesture — both wrists above the shoulders.
+    const lw = lm[LM.L_WR], rw = lm[LM.R_WR];
+    const armsOverhead = !!(lw && rw
+      && lw.y < shoulderMid.y - GAME.ARMS_UP_MARGIN
+      && rw.y < shoulderMid.y - GAME.ARMS_UP_MARGIN);
 
     const side     = SIDE_ORDER[repIndex];
     // BACKUP 2026-07-07: was `const sideSign = side === 'R' ? +1 : -1;` (hard-coded raw-x direction).
@@ -378,7 +390,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     const T1 = lockedT1 ?? { x: hipMid.x + sideSign * outX,        y: Math.min(0.88, base.lowHipY + TIER1_DROP) };
     const T2 = lockedT2 ?? { x: hipMid.x + sideSign * outX * 1.05, y: Math.min(0.94, base.lowHipY + TIER2_DROP) };
 
-    return { T1, T2, radius, forwardFold, inHorseStance, shoulderMid, hipMid, side, sideSign };
+    return { T1, T2, radius, forwardFold, inHorseStance, inSquat, armsOverhead, shoulderMid, hipMid, side, sideSign };
   }
 
   // ============================================================
@@ -393,18 +405,40 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
   ): void {
     const leanDeg = (leanEMA ?? 0) * 180 / Math.PI;
 
-    // ── Return-to-centre gate ──
+    // ── Return-to-centre gate → then PREP (ADDED 2026-07-08) ──
     if (waitingForReturn) {
       if (Math.abs(leanDeg) < GAME.LEAN_THRESHOLD_DEG * 0.4) {
         waitingForReturn = false;
-        _spawnRep(lm, T, now);
+        _enterPrep();
       }
       return; // don't process targets while waiting
     }
 
+    // ── PREP phase: must squat low + raise both arms overhead before the targets appear ──
+    if (repPhase === 'prep') {
+      if (!prepAudioPlayed) {
+        prepAudioPlayed = true;
+        speak('Squat low and raise both arms overhead.', 'high');
+      }
+      currentInstruction = 'SQUAT LOW & RAISE BOTH ARMS OVERHEAD';
+      if (T.inSquat && T.armsOverhead) {
+        if (prepHoldStart === 0) prepHoldStart = now;
+        if (now - prepHoldStart >= GAME.PREP_HOLD_MS) {
+          _spawnRep(lm, T, now);   // → enters 'reach', locks targets, announces the bend
+        }
+      } else {
+        prepHoldStart = 0;
+      }
+      dbg('PREP', 'waiting', { rep: repIndex, inSquat: T.inSquat, armsOverhead: T.armsOverhead });
+      return;
+    }
+
+    // ── REACH phase ──
     const lWrist = lm[LM.L_WR];
     const rWrist = lm[LM.R_WR];
     if (!lWrist || !rWrist) return;
+    // The touching hand must be the BENDING-SIDE hand (bend right → right hand; bend left → left hand).
+    const bendHand = T.side === 'R' ? rWrist : lWrist;
 
     // ── Compensation check (while target active) ──
     if (compArmed) {
@@ -450,10 +484,12 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     // Now judged by "shoulders displaced toward the target side" using the body-derived T.sideSign, so
     // it matches the (now-corrected) target placement + spoken cue on any camera. Rollback: restore above.
     const leanedTowardTarget = Math.sign(T.shoulderMid.x - T.hipMid.x) === T.sideSign;
+    // BACKUP 2026-07-08: validBend used T.inHorseStance (loose). Now requires a genuine squat (T.inSquat)
+    // as well, so you can't score standing upright. Rollback: swap T.inSquat → T.inHorseStance.
     const validBend = Math.abs(leanDeg) > GAME.LEAN_THRESHOLD_DEG
                       && leanedTowardTarget
                       && !T.forwardFold
-                      && T.inHorseStance;
+                      && T.inSquat;
 
     const tiers = [
       { key: 'T1' as const, pos: T.T1, pts: GAME.PTS_T1 },
@@ -465,11 +501,9 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       if (tierDone[tier.key]) continue;
 
       const r       = T.radius * GAME.HIT_K;
-      // BACKUP 2026-07-08: was `dist(lWrist,pos)<r && tier.outL` (and rWrist/outR) — the spawnOut gate
-      // disabled the hand that started near the target, so real touches didn't count. Now: EITHER wrist
-      // within the reach zone counts (validBend below still requires a genuine side bend). Rollback:
-      // restore the `&& tier.outL/outR` conditions.
-      const handReached = dist(lWrist, tier.pos) < r || dist(rWrist, tier.pos) < r;
+      // ADDED 2026-07-08: only the BENDING-SIDE hand counts (touch the circles with the lower/leading
+      // hand as you bend). BACKUP: previously either wrist within r counted.
+      const handReached = dist(bendHand, tier.pos) < r;
 
       if (handReached && validBend) {
         tierDone[tier.key] = true;
@@ -528,7 +562,18 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     speak('Good — return to the centre.');
   }
 
-  // Spawn the current rep's targets
+  // ADDED 2026-07-08: enter the PREP phase for the current rep (squat + arms overhead required before
+  // the targets appear). Called for rep 0 and after each return-to-centre.
+  function _enterPrep(): void {
+    repPhase        = 'prep';
+    repActive       = false;
+    prepHoldStart   = 0;
+    prepAudioPlayed = false;
+    lockedT1        = null;
+    lockedT2        = null;
+  }
+
+  // Spawn the current rep's targets (enters the REACH phase)
   function _spawnRep(lm: NormalizedLandmark[], T: TargetData, now: number): void {
     void lm;
     repResolved     = false;
@@ -536,7 +581,8 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     compArmed       = true;
     faultClearCount = 0;
     spawnT          = now;
-    repActive       = true;   // ADDED 2026-07-07: targets become live/tappable now.
+    repPhase        = 'reach';  // ADDED 2026-07-08
+    repActive       = true;     // targets become live/tappable now.
 
     // ADDED 2026-07-08: LOCK the two target positions for this whole rep, anchored on the calibration
     // hip Y (stable, so they can't drift below the frame like the old live knee/ankle version) and the
@@ -666,10 +712,11 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       faultClearCount   = 0;
       waitingForReturn  = false;
       spawnT            = performance.now();
-      // ADDED 2026-07-07: rep 0 spawns on the first valid frame (see _onFrame).
-      // ADDED 2026-07-08: locked targets reset (spawnOut anti-cheat state removed).
+      // ADDED 2026-07-08: start each rep in the PREP phase (squat + arms overhead) before targets.
+      repPhase          = 'prep';
+      prepHoldStart     = 0;
+      prepAudioPlayed   = false;
       repActive         = false;
-      needFirstSpawn    = true;
       lockedT1          = null;
       lockedT2          = null;
 

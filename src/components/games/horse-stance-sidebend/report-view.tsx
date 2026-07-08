@@ -144,8 +144,9 @@ export function ReportView({ rawData: rawDataRec, profile, onPlayAgain }: Report
 
         {/* ── Header ── */}
         <div className="text-center space-y-2">
+          {/* BACKUP 2026-07-08: was "FA8 · Mobility" — user asked to drop the internal test code from the UI. */}
           <span className="inline-block text-[12px] font-semibold text-[#00E5CC] border border-[#00E5CC]/40 rounded-full px-3 py-1 font-heading">
-            FA8 · Mobility
+            Mobility
           </span>
           <h1 className="text-[26px] font-bold font-heading leading-tight">Horse Stance Side Bend — Assessment Report</h1>
           <p className="text-[13px] text-slate-400">Age: {profile.age} · Duration: {durationSec}s</p>
