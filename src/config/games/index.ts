@@ -1,24 +1,14 @@
 /**
- * Master game registry — all 11 Kriya Move assessments.
- * Add each config here as Phase B games are ported.
- * Order matches the index.html launcher order (sortOrder field).
+ * Master game registry — the three active Kriya Move assessments.
+ * BACKUP 2026-07-08: was 15 configs (all Kriya Move games) — Reason: scoped the platform down to
+ * the three finished/fixed games (Fish Tap, Flamingo Shoulder Sunrise, Horse Stance Side Bend);
+ * the other 12 games + all vanilla root copies were removed. Rollback: restore this file and the
+ * deleted src/games, src/components/games, and src/config/games/*.config.ts folders from git history.
  */
 
-import { catStanceConfig } from './cat-stance.config';
-import { peacockStanceConfig } from './peacock-stance.config';
 import { fishTapConfig } from './fish-tap.config';
 import { flamingoShoulderSunriseConfig } from './flamingo-shoulder-sunrise.config';
-import { highKickConfig } from './high-kick.config';
 import { horseStanceSidebendConfig } from './horse-stance-sidebend.config';
-import { elephantStanceConfig } from './elephant-stance.config';
-import { chuvadukalFootworkConfig } from './chuvadukal-footwork.config';
-import { snakeStrikeConfig } from './snake-strike.config';
-import { meipayattuBodywaveConfig } from './meipayattu-bodywave.config';
-import { snakeCoilConfig } from './snake-coil.config';
-import { ankleRockerConfig } from './ankle-rocker.config';
-import { standingHipOpenerConfig } from './standing-hip-opener.config';
-import { reachAndRiseConfig } from './reach-and-rise.config';
-import { crossBodyReachConfig } from './cross-body-reach.config';
 import type { GameConfig } from './types';
 
 export type { GameConfig };
@@ -26,21 +16,9 @@ export * from './types';
 
 // All registered game configs — add each new game here when its config is created.
 export const ALL_GAME_CONFIGS: GameConfig[] = [
-  catStanceConfig,
-  peacockStanceConfig,
   fishTapConfig,
   flamingoShoulderSunriseConfig,
-  highKickConfig,
   horseStanceSidebendConfig,
-  elephantStanceConfig,
-  chuvadukalFootworkConfig,
-  snakeStrikeConfig,
-  meipayattuBodywaveConfig,
-  snakeCoilConfig,
-  ankleRockerConfig,
-  standingHipOpenerConfig,
-  reachAndRiseConfig,
-  crossBodyReachConfig,
 ];
 
 export function getGameConfig(id: string): GameConfig | undefined {
