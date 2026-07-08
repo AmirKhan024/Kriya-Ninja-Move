@@ -12,7 +12,7 @@
  * Play Again button) lives in git history. Rollback: restore the prior report-view.tsx.
  */
 
-import React, { useMemo, useEffect } from 'react';
+import React, { useMemo, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { RotateCcw, Home, ArrowRight, AlertTriangle, Check } from 'lucide-react';
 import { computeCDE } from '@/games/horse-stance-sidebend/scoring';
@@ -103,7 +103,11 @@ export function ReportView({ rawData: rawDataRec, profile, onPlayAgain }: Report
   // ADDED 2026-07-07: log a full summary when the report mounts, so the key results are in the console
   // at the report screen (the game→report transition doesn't reload, so the game-layer logs are still
   // there too). Filter the console by "HorseStance" to see this game only. Rollback: delete this effect.
+  // ADDED 2026-07-08: useRef guard so React StrictMode's double effect-invoke doesn't print it twice.
+  const loggedRef = useRef(false);
   useEffect(() => {
+    if (loggedRef.current) return;
+    loggedRef.current = true;
     console.log('[HorseStance][REPORT] summary | ' + JSON.stringify({
       age: profile.age,
       musculage: scores.musculage,
