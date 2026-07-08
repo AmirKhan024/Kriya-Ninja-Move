@@ -33,14 +33,18 @@ const GAME = {
   TIERS_PER_BEND:     2,
   DURATION_S:         90,
   BALL_RADIUS_K:      0.55,
-  SIDE_OUT_K:         1.3,
-  // BACKUP 2026-07-07: was HIT_K: 1.15 — widened the reach zone for smoother pops (manager:
-  // "balls not popping smoothly"). The clinical validBend gate is unchanged. Rollback: restore 1.15.
-  HIT_K:              1.4,
+  // BACKUP 2026-07-08: was SIDE_OUT_K: 1.3 — trimmed so targets sit a touch closer to the body's
+  // side (playtest logs showed targets hard to reach laterally). Rollback: restore 1.3.
+  SIDE_OUT_K:         1.15,
+  // BACKUP 2026-07-07: was HIT_K: 1.15 → 1.4 (smoother pops). BACKUP 2026-07-08: 1.4 → 1.5 —
+  // playtest showed even T1 was marginal; widened the reach zone a bit more. Rollback: restore 1.4.
+  HIT_K:              1.5,
   LEAN_THRESHOLD_DEG: 14,
   FOLD_RATIO:         0.80,
   STANCE_RISE_TOL:    0.05,
-  REP_WINDOW_MS:      4000,
+  // BACKUP 2026-07-08: was REP_WINDOW_MS: 4000 — a bit more time per rep to reach both tiers
+  // (playtest: reps expired before the deep reach). Rollback: restore 4000.
+  REP_WINDOW_MS:      5000,
   FAULT_CLEAR_FRAMES: 8,
   PTS_T1:             4,
   PTS_T2:             6,
@@ -328,9 +332,16 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     const leanAngle = Math.atan2(shoulderMid.x - hipMid.x, hipMid.y - shoulderMid.y) * SIGN;
     leanEMA = ema(leanAngle, leanEMA, GAME.EMA_LEAN);
 
-    // Forward-fold gate: torso foreshortens when pitching toward camera
-    const liveTorso   = dist(shoulderMid, hipMid);
-    const forwardFold = liveTorso < base.torso * GAME.FOLD_RATIO;
+    // Forward-fold gate: torso foreshortens when pitching toward camera.
+    // BACKUP 2026-07-08: was `const forwardFold = liveTorso < base.torso * GAME.FOLD_RATIO;`
+    // Reason: a deep LATERAL side-bend also foreshortens the 2D torso, so it false-flagged FOLD at
+    // large lean (playtest: 8 fold faults at −28°/−30°/−52°) — penalizing the exact motion the game
+    // asks for. Only flag a fold when the torso is short AND lateral lean is small (a real forward
+    // slouch), so deep side bends are not penalized. Rollback: restore the single-condition line.
+    const liveTorso    = dist(shoulderMid, hipMid);
+    const leanDegLocal = (leanEMA ?? 0) * 180 / Math.PI;
+    const forwardFold  = (liveTorso < base.torso * GAME.FOLD_RATIO)
+                         && Math.abs(leanDegLocal) < GAME.LEAN_THRESHOLD_DEG;
 
     // Stance-low gate: hips still below baseline
     const inHorseStance = hipMid.y > base.lowHipY - GAME.STANCE_RISE_TOL;
@@ -352,8 +363,14 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
     const kneeY    = kneeMid.y;
     const ankleY   = Math.max(la.y, ra.y);
 
-    const T1 = { x: hipMid.x + sideSign * outX,       y: (hipY + kneeY) / 2 };
-    const T2 = { x: hipMid.x + sideSign * outX * 1.1, y: (kneeY + ankleY) / 2 };
+    // BACKUP 2026-07-08: was `T1.y = (hipY+kneeY)/2` and `T2.y = (kneeY+ankleY)/2` (shin/ankle) — the
+    // hand can't reach the lower tier via a side bend, so T2 was hit 0× in playtest (greenBusts 2/12).
+    // Place both tiers on the thigh (above the knee) where the hand actually travels; T2 is the deeper
+    // reach. `ankleY` no longer used for tier Y. Rollback: restore the two lines above.
+    const thigh = kneeY - hipY;
+    const T1 = { x: hipMid.x + sideSign * outX,       y: hipY + 0.35 * thigh };
+    const T2 = { x: hipMid.x + sideSign * outX * 1.1, y: hipY + 0.75 * thigh };
+    void ankleY;
 
     return { T1, T2, radius, forwardFold, inHorseStance, shoulderMid, hipMid, side, sideSign };
   }
