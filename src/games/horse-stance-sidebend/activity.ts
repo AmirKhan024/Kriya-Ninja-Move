@@ -73,7 +73,10 @@ const SIDE_ORDER = ['R', 'L', 'R', 'L', 'R', 'L'];
 // Stable + on-screen (locked at spawn). T2 is the deeper reach. BACKUP: were 0.10/0.20 — separated
 // more (0.12/0.32) so the lower circle needs a genuinely deeper bend (was firing with T1). Tunable.
 const TIER1_DROP = 0.12;
-const TIER2_DROP = 0.32;
+// BACKUP 2026-07-08: was TIER2_DROP 0.32 → 0.26 — Reason: user reported the lower ball is hard to
+// touch; raise T2 ~0.06 frame-height closer to hip level (still a clearly deeper reach than T1's 0.12,
+// 0.14 gap) so it's reachable without an extreme dive. Rollback: restore 0.32.
+const TIER2_DROP = 0.26;
 const SIGN       = 1;  // flip to -1 if lean sign inverted on device
 
 const POSE_LOST_MS = 3000;
