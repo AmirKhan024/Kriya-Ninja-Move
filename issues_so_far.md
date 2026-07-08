@@ -16,6 +16,24 @@ avoid re-reporting things already handled. Newest on top.
 
 ## Game: Horse Stance Side Bend (FA8)
 
+### Round 4 — reps must be completed to advance + un-flatten score (branch `fix/horse-stance-complete-to-advance`)
+- **"Did 2 reps without squatting, just standing, and it still counted + moved to the next side":**
+  the per-rep 5 s `REP_WINDOW_MS` timeout auto-advanced the rep (as a miss) even when the user never
+  completed it. The knee-angle squat gate correctly scored 0 (standing → `inSquat:false`), but the
+  timeout still advanced. **Removed the window auto-advance** — a rep now resolves ONLY on the T2 hit
+  (requires: in `reach`, squatting, leaning toward the side, bending-side hand on T1 then T2). The
+  90 s game timer is the backstop; the "STAY LOW — KEEP YOUR SQUAT" warning guides the user.
+- **Mobility Age stuck at 32 every session:** compensation faults inflated `redBusts` (mostly transient
+  stance-rise during squat transitions) → red band 0 → conditioned ~63% → uncapped musculage ~33 →
+  clamped to the 1.5×21 = 32 cap every run. **Removed the compensation point-penalty path**
+  (`redBusts++ / hudScore −= 5 / sfxRed`); the form gates already enforce technique, so the extra −5
+  was redundant double-punishment that flattened every score. Kept the **visual** warnings via
+  `_emitWarning`. Score now varies with tiers reached and no longer pins to the cap.
+- **`sideSign` could flip at very deep bends** (shoulders cross the hips): locked `sideSign` at spawn
+  (`lockedSideSign`) and use it for the `leanedTowardTarget` check during `reach`.
+- **Duplicate `[REPORT]` console log** under React StrictMode: guarded the summary effect with a
+  `useRef` so it prints once.
+
 ### Round 2 — mirror + audio-sync (branch `fix/horse-stance-sidebend`)
 - **Left/right was mirrored:** target placement + valid-bend used a hard-coded `SIGN`, which put the
   "R" target on the user's LEFT on a normal front camera — "bend right" contradicted the real/visual
