@@ -3,6 +3,14 @@
 Running log of reported issues, root causes, and fixes. Purpose: avoid re-introducing fixed bugs and
 avoid re-reporting things already handled. Newest on top.
 
+> **2026-07-08 — Restored the 12 Next.js/TS games (branch `restore/twelve-ts-games`).** Reverted the
+> src/ deletions from the scope reduction below: restored all 12 games' `src/games/<id>`,
+> `src/components/games/<id>`, and `src/config/games/<id>.config.ts` plus the three registry files
+> (`index.ts`, `registry.ts`, `launcher-cards.ts`) from commit `87a72bf`. The **vanilla root folders
+> stay deleted** — only the Next.js/TS versions were brought back. The three active games (Fish Tap,
+> Flamingo, Horse Stance) were NOT touched. Verified: `tsc` + `next lint` clean, `next build` succeeds
+> (all 15 games registered).
+>
 > **2026-07-08 — Scope reduction (branch `cleanup/keep-three-games`).** The platform now ships only the
 > three finished/fixed games: **Fish Tap**, **Flamingo Shoulder Sunrise**, **Horse Stance Side Bend**.
 > The other 12 Next.js games (cat-stance, peacock-stance, high-kick, elephant-stance, chuvadukal-footwork,
