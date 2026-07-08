@@ -66,6 +66,22 @@ const ema   = (val: number, prev: number | null, alpha: number): number =>
 const midpt = (a: NormalizedLandmark, b: NormalizedLandmark): { x: number; y: number } =>
   ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
+// ADDED 2026-07-07: lightweight console logging so the user can review logs AFTER playing (from the
+// report screen — logs persist since game→report is a same-page React transition, no reload).
+// Throttled per-category (~1 line / throttleMs) so it doesn't flood. Format: `[HorseStance][CAT] msg | {data}`.
+// Rollback: delete this helper + its call sites.
+const _dbgLast: Record<string, number> = {};
+function dbg(category: string, message: string, data?: unknown, throttleMs = 500): void {
+  const now = (typeof performance !== 'undefined' ? performance.now() : 0);
+  if (throttleMs > 0) {
+    const last = _dbgLast[category] ?? -Infinity;
+    if (now - last < throttleMs) return;
+    _dbgLast[category] = now;
+  }
+  const suffix = data !== undefined ? ' | ' + JSON.stringify(data) : '';
+  console.log('[HorseStance][' + category + '] ' + message + suffix);
+}
+
 // ============================================================
 // Public interfaces
 // ============================================================
@@ -258,6 +274,37 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       : SIDE_ORDER[repIndex] === 'R' ? 'BEND TO THE RIGHT →'
       : '← BEND TO THE LEFT';
 
+    // ADDED 2026-07-07: throttled per-frame diagnostics — the key log for reviewing mirror / tapping /
+    // scoring issues after a session. Shows lean, side, the valid-bend sub-checks, and how close each
+    // wrist is to each target vs the hit radius.
+    if (renderT && landmarks) {
+      const lWrist = landmarks[LM.L_WR], rWrist = landmarks[LM.R_WR];
+      const hitR = renderT.radius * GAME.HIT_K;
+      const nd = (t: { x: number; y: number }): number | null => {
+        const cand = [lWrist, rWrist].filter(Boolean) as NormalizedLandmark[];
+        if (cand.length === 0) return null;
+        return Math.round(Math.min(...cand.map(p => dist(p, t))) * 1000) / 1000;
+      };
+      const leanedTowardTarget = Math.sign(renderT.shoulderMid.x - renderT.hipMid.x) === renderT.sideSign;
+      dbg('FRAME', 'tick', {
+        rep: repIndex,
+        side: renderT.side,
+        userRightDir: lastUserRightDir,
+        sideSign: renderT.sideSign,
+        leanDeg: Math.round(leanDeg * 10) / 10,
+        displayLean: Math.round(displayLean * 10) / 10,
+        leanedTowardTarget,
+        forwardFold: renderT.forwardFold,
+        inHorseStance: renderT.inHorseStance,
+        distT1: nd(renderT.T1),
+        distT2: nd(renderT.T2),
+        hitR: Math.round(hitR * 1000) / 1000,
+        repActive,
+        waitingForReturn,
+        poseLost: isPoseLost,
+      });
+    }
+
     _updateHUD(remain);
   }
 
@@ -346,6 +393,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
         faultClearCount = 0;
         popEffects.push({ x: T.T1.x * w, y: T.T1.y * h, startTime: now, color: '#FF4D6A', label: 'FOLD' });
         sfxRed();
+        dbg('COMP', 'forward-fold fault', { rep: repIndex, redBusts, foldFaults }, 0);
         // BACKUP 2026-07-07: removed `speak('Bend sideways, not forward!')` — spoken compensations
         // queued up and played late, burying the direction cues. The amber banner already shows this
         // live (driven by forwardFold). Kept sfxRed. Rollback: restore the speak() call.
@@ -357,6 +405,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
         faultClearCount = 0;
         popEffects.push({ x: T.hipMid.x * w, y: T.hipMid.y * h, startTime: now, color: '#FF4D6A', label: 'RISE' });
         sfxRed();
+        dbg('COMP', 'stance-rise fault', { rep: repIndex, redBusts, stanceRiseFaults }, 0);
         // BACKUP 2026-07-07: removed `speak('Stay low — keep your stance!')` — shown live via the
         // amber banner (driven by inHorseStance); the speech desynced. Kept sfxRed. Rollback: restore.
       }
@@ -414,6 +463,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
         const py = tier.pos.y * h;
         popEffects.push({ x: px, y: py, startTime: now, color: '#22C55E', label: '+' + tier.pts });
         sfxGreen(tier.key);
+        dbg('HIT', 'tier reached', { rep: repIndex, tier: tier.key, side: T.side, greenBusts, hudScore }, 0);
 
         if (tier.key === 'T2') {
           _advanceRep(now);
@@ -437,6 +487,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
   // ============================================================
   function _advanceRep(now: number): void {
     void now;
+    dbg('REP', 'rep resolved', { rep: repIndex, tierDone, greenBusts, misses }, 0);
     repResolved = true;
     repIndex++;
 
@@ -472,6 +523,12 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
 
     // ADDED 2026-07-07: announce the side exactly when its targets appear (in sync with the visuals).
     const side = SIDE_ORDER[repIndex];
+    dbg('SPAWN', 'rep targets live', {
+      rep: repIndex, side, userRightDir: lastUserRightDir, sideSign: T.sideSign,
+      T1: { x: Math.round(T.T1.x * 1000) / 1000, y: Math.round(T.T1.y * 1000) / 1000 },
+      T2: { x: Math.round(T.T2.x * 1000) / 1000, y: Math.round(T.T2.y * 1000) / 1000 },
+      spawnOut,
+    }, 0);
     sfxGo();
     speak('Bend to the ' + (side === 'R' ? 'right' : 'left') + '!', 'high');
   }
@@ -551,6 +608,7 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       leanSeries:       leanSeries.slice(),
     };
 
+    dbg('END', 'game complete', rawData as unknown as Record<string, unknown>, 0);
     speak('Well done! Your side-bend results are ready.');
     callbacks.onComplete(rawData);
   }
@@ -603,6 +661,10 @@ export function createActivityEngine(callbacks: ActivityCallbacks): ActivityEngi
       lastWarning        = '';
       callbacks.onWarning('');
 
+      dbg('CALIB', 'game started', {
+        baseShoulderW: base.shoulderW, baseTorso: base.torso, baseLowHipY: base.lowHipY,
+        sideOrder: SIDE_ORDER, reps: GAME.REPS, hitK: GAME.HIT_K, leanThreshold: GAME.LEAN_THRESHOLD_DEG,
+      }, 0);
       // BACKUP 2026-07-07: was `speak('Go! Lean to the ' + SIDE_ORDER[0] + ' side ...')` — that spoke
       // the bare letter "R". Now a neutral start line; the actual side is announced by _spawnRep when
       // rep 0's targets appear (in sync). Rollback: restore the old line.
